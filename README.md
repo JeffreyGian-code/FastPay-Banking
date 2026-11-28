@@ -70,50 +70,37 @@ src/main/resources/
 ### Prerequisites
 
 - JDK 25
-- Docker
-- Node.js and npm (for the React frontend)
+- Docker with the Compose plugin (included in Docker Desktop)
 
 ### 1. Start MySQL
 
-```bash
-docker run -d --name banking-mysql \
-  -e MYSQL_ROOT_PASSWORD=root \
-  -e MYSQL_DATABASE=banking \
-  -p 3306:3306 \
-  mysql:8
+From the repository root, with Docker running:
+
+```powershell
+docker compose up -d --wait mysql
 ```
 
-### 2. Configure the application
+Compose initializes an empty `banking` database and stores its data in a named volume. Spring Boot uses the same local connection defaults. Flyway migrations and Hibernate schema management are disabled until the first migration is added. Spring AI models are disabled, so startup requires no OpenAI API key.
 
-Add the datasource and OpenAI settings to `src/main/resources/application.properties` (or supply them as environment variables):
+Compose publishes MySQL on `127.0.0.1:3307`. To use a different host port, set `MYSQL_PORT` in your shell before starting both Compose and the backend. You can also override `MYSQL_DATABASE`, `MYSQL_USER`, and `MYSQL_PASSWORD` in that shell. MySQL applies database and user settings when it first initializes the volume.
 
-```properties
-spring.datasource.url=jdbc:mysql://localhost:3306/banking
-spring.datasource.username=root
-spring.datasource.password=root
+### 2. Run the backend
 
-spring.jpa.hibernate.ddl-auto=validate
-spring.flyway.enabled=true
-
-spring.ai.openai.api-key=${OPENAI_API_KEY}
+```powershell
+.\mvnw.cmd spring-boot:run
 ```
 
-> Keep secrets such as `OPENAI_API_KEY` and database passwords out of version control.
+On macOS or Linux, run `./mvnw spring-boot:run`. Check `http://localhost:8080/actuator/health` for `{"status":"UP"}`.
 
-### 3. Run the backend
+### 3. Run the tests
 
-```bash
-./mvnw spring-boot:run        # macOS / Linux / Git Bash
-mvnw.cmd spring-boot:run      # Windows
+Keep MySQL running for the Spring Boot context test.
+
+```powershell
+.\mvnw.cmd test
 ```
 
-The API starts on `http://localhost:8080`. Check health at `http://localhost:8080/actuator/health`.
-
-### 4. Run the tests
-
-```bash
-./mvnw test
-```
+On macOS or Linux, run `./mvnw test`. When you are done, `docker compose stop mysql` stops the database and preserves its data.
 
 ---
 
