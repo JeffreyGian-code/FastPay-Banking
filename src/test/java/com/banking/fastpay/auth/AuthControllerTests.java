@@ -56,6 +56,14 @@ class AuthControllerTests {
 		assertEquals(401, client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode());
 	}
 
+	@Test
+	void anonymousDevelopersCanLoadTheConsoleAndItsAssets() throws Exception {
+		for (var path : new String[] {"/dev/index.html", "/dev/developer.css", "/dev/developer.js"}) {
+			var request = requestTo(path).GET().build();
+			assertEquals(200, client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode(), path);
+		}
+	}
+
 	private int post(String path, String json) throws Exception {
 		var request = requestTo(path)
 				.header("Content-Type", "application/json")

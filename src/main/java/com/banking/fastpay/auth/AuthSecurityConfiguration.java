@@ -24,6 +24,8 @@ class AuthSecurityConfiguration {
 				.authorizeHttpRequests(requests -> requests
 						.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
 						.requestMatchers(register, login).permitAll()
+						.requestMatchers(HttpMethod.GET,
+								"/dev/index.html", "/dev/developer.css", "/dev/developer.js").permitAll()
 						.requestMatchers(EndpointRequest.to("health")).permitAll()
 						.anyRequest().authenticated())
 				.httpBasic(Customizer.withDefaults())

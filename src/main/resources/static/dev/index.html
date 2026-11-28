@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Developer Console | FastPay</title>
+    <link rel="stylesheet" href="developer.css">
+    <script src="developer.js" defer></script>
+</head>
+<body>
+    <header class="topbar">
+        <div class="container topbar-content">
+            <span class="brand">FastPay</span>
+            <span class="topbar-label">Developer tools</span>
+        </div>
+    </header>
+
+    <main class="container">
+        <div class="page-heading">
+            <h1>Developer Console</h1>
+            <p>Send requests to the API and inspect the responses.</p>
+        </div>
+
+        <div class="tabs" role="tablist" aria-label="API sections">
+            <button type="button" id="auth-tab" role="tab" aria-selected="true" aria-controls="auth-panel">/auth</button>
+        </div>
+
+        <noscript><p>Enable JavaScript to send requests from the console.</p></noscript>
+
+        <section class="operations" id="auth-panel" role="tabpanel" aria-labelledby="auth-tab">
+            <article class="operation" aria-labelledby="register-title">
+                <header class="operation-heading">
+                    <h2 id="register-title">Register</h2>
+                    <div class="endpoint"><span>POST</span><code>/fastpay/auth/register</code></div>
+                </header>
+                <form method="post" action="/fastpay/auth/register" data-request>
+                    <div class="field">
+                        <label for="register-email">Email</label>
+                        <input id="register-email" name="email" type="email" autocomplete="email" required>
+                    </div>
+                    <div class="field">
+                        <label for="register-password">Password</label>
+                        <input id="register-password" name="password" type="password" autocomplete="new-password" required>
+                    </div>
+                    <div class="field">
+                        <label for="register-confirm">Confirm password</label>
+                        <input id="register-confirm" name="confirmPassword" type="password" autocomplete="new-password" required>
+                    </div>
+                    <button class="submit" type="submit">Send registration</button>
+                </form>
+                <section class="response" aria-labelledby="register-response">
+                    <div class="response-heading">
+                        <h3 id="register-response">Response</h3>
+                        <p class="status" role="status" data-status>Awaiting request</p>
+                    </div>
+                    <pre data-body tabindex="0" aria-label="Registration response body">No response yet.</pre>
+                </section>
+            </article>
+
+            <article class="operation" aria-labelledby="login-title">
+                <header class="operation-heading">
+                    <h2 id="login-title">Login</h2>
+                    <div class="endpoint"><span>POST</span><code>/fastpay/auth/login</code></div>
+                </header>
+                <form method="post" action="/fastpay/auth/login" data-request>
+                    <div class="field">
+                        <label for="login-email">Email</label>
+                        <input id="login-email" name="email" type="email" autocomplete="username" required>
+                    </div>
+                    <div class="field">
+                        <label for="login-password">Password</label>
+                        <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+                    </div>
+                    <button class="submit" type="submit">Send login</button>
+                </form>
+                <section class="response" aria-labelledby="login-response">
+                    <div class="response-heading">
+                        <h3 id="login-response">Response</h3>
+                        <p class="status" role="status" data-status>Awaiting request</p>
+                    </div>
+                    <pre data-body tabindex="0" aria-label="Login response body">No response yet.</pre>
+                </section>
+            </article>
+        </section>
+    </main>
+</body>
+</html>

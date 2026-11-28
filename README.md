@@ -72,6 +72,12 @@ src/main/resources/
 - JDK 25
 - Docker with the Compose plugin (included in Docker Desktop)
 
+### Windows launcher
+
+Run `.\run_application.bat` to start Docker Desktop if needed, start MySQL with Compose, and launch Spring Boot. The launcher creates `.env` with local MySQL passwords if the file is missing. It opens the developer console in your default browser once FastPay is healthy.
+
+Press Ctrl+C in the launcher terminal to stop the backend. MySQL keeps running in Docker.
+
 ### 1. Configure local settings
 
 If you don't have a `.env` file, copy the example from the repository root:
@@ -101,6 +107,8 @@ Compose publishes MySQL on `127.0.0.1:3307`. To use a different host port, set `
 ```
 
 On macOS or Linux, run `./mvnw spring-boot:run`. Check `http://localhost:8080/actuator/health` for `{"status":"UP"}`.
+
+Open the [developer console](http://localhost:8080/dev/index.html) to send registration and login requests and inspect their HTTP status and response body. Both endpoints currently return `501 Not Implemented` for valid requests.
 
 ### 4. Run the tests
 
