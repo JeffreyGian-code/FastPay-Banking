@@ -60,7 +60,7 @@ src/main/java/com/banking/fastpay/
 
 src/main/resources/
 ├── application.properties
-└── db/migration/    # Flyway scripts (V1__init.sql, V2__..., ...)
+└── db/migration/    # Flyway scripts (V1__INIT_DB.sql, V2__..., ...)
 ```
 
 ---
@@ -90,7 +90,7 @@ From the repository root, with Docker running:
 docker compose up -d --wait mysql
 ```
 
-On first startup, Compose initializes `FastPayDB` and creates the `FastPayAdmin` user with the settings in `.env`. MySQL stores its data in a named volume. Flyway migrations and Hibernate schema management are disabled until the first migration is added. Spring AI models are disabled, so startup requires no OpenAI API key.
+On first startup, Compose initializes `FastPayDB` and creates the `FastPayAdmin` user with the settings in `.env`. MySQL stores its data in a named volume. When the backend starts, Flyway applies `V1__INIT_DB.sql` to create the `users`, `accounts`, and `transfers` tables. Hibernate checks the schema against any mapped Java entities. Spring AI models are disabled, so startup requires no OpenAI API key.
 
 Compose publishes MySQL on `127.0.0.1:3307`. To use a different host port, set `MYSQL_PORT` in `.env` before starting Compose and the backend. MySQL applies database and user settings when it first initializes the volume.
 
