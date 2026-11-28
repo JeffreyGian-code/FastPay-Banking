@@ -72,7 +72,17 @@ src/main/resources/
 - JDK 25
 - Docker with the Compose plugin (included in Docker Desktop)
 
-### 1. Start MySQL
+### 1. Configure local settings
+
+If you don't have a `.env` file, copy the example from the repository root:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Docker Compose and Spring Boot both read `.env`. Use one unquoted `KEY=value` pair per line and put comments on separate lines. Shell environment variables take precedence. Commit `.env.example` with disposable defaults only. Git ignores your local `.env`.
+
+### 2. Start MySQL
 
 From the repository root, with Docker running:
 
@@ -82,9 +92,9 @@ docker compose up -d --wait mysql
 
 Compose initializes an empty `banking` database and stores its data in a named volume. Spring Boot uses the same local connection defaults. Flyway migrations and Hibernate schema management are disabled until the first migration is added. Spring AI models are disabled, so startup requires no OpenAI API key.
 
-Compose publishes MySQL on `127.0.0.1:3307`. To use a different host port, set `MYSQL_PORT` in your shell before starting both Compose and the backend. You can also override `MYSQL_DATABASE`, `MYSQL_USER`, and `MYSQL_PASSWORD` in that shell. MySQL applies database and user settings when it first initializes the volume.
+Compose publishes MySQL on `127.0.0.1:3307`. To use a different host port, set `MYSQL_PORT` in `.env` before starting Compose and the backend. MySQL applies database and user settings when it first initializes the volume.
 
-### 2. Run the backend
+### 3. Run the backend
 
 ```powershell
 .\mvnw.cmd spring-boot:run
@@ -92,7 +102,7 @@ Compose publishes MySQL on `127.0.0.1:3307`. To use a different host port, set `
 
 On macOS or Linux, run `./mvnw spring-boot:run`. Check `http://localhost:8080/actuator/health` for `{"status":"UP"}`.
 
-### 3. Run the tests
+### 4. Run the tests
 
 Keep MySQL running for the Spring Boot context test.
 
