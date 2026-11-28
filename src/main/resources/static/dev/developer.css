@@ -1,0 +1,184 @@
+:root {
+    color-scheme: dark;
+    font-family: system-ui, sans-serif;
+    background: #10141c;
+    color: #edf2fa;
+    --muted: #a9b7cc;
+    --border: #324057;
+    --accent: #84ead2;
+    --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+h1, h2, h3, p { margin: 0; }
+button, input { font: inherit; }
+button { cursor: pointer; }
+code, pre { font-family: var(--mono); }
+[hidden] { display: none !important; }
+
+:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 4px;
+}
+
+.container {
+    width: min(68rem, calc(100% - 3rem));
+    margin-inline: auto;
+}
+
+.topbar {
+    border-bottom: 1px solid var(--border);
+    background: #141a25;
+}
+
+.topbar-content {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    min-height: 3.75rem;
+}
+
+.brand { font-weight: 750; }
+
+.topbar-label {
+    padding-left: 1rem;
+    border-left: 1px solid var(--border);
+    color: var(--muted);
+    font-size: .875rem;
+}
+
+.page-heading { padding-block: 2.75rem 1.5rem; }
+.page-heading h1 { font-size: clamp(1.8rem, 4vw, 2.65rem); }
+.page-heading p { margin-top: .5rem; color: var(--muted); }
+
+.tabs {
+    display: flex;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 1.5rem;
+}
+
+.tabs button {
+    padding: .75rem 1.1rem;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--mono);
+}
+
+.tabs button[aria-selected="true"] {
+    border-bottom-color: var(--accent);
+    background: #192b30;
+    color: var(--accent);
+}
+
+.operations {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.25rem;
+    align-items: stretch;
+    padding-bottom: 2.5rem;
+}
+
+.operation {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    border: 1px solid var(--border);
+    border-radius: .875rem;
+    background: #181f2c;
+}
+
+.operation-heading, form, .response { padding: 1.25rem; }
+.operation-heading { border-bottom: 1px solid var(--border); }
+.operation-heading h2 { font-size: 1.25rem; }
+
+.endpoint {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem;
+    margin-top: .625rem;
+    color: var(--muted);
+    font: .875rem var(--mono);
+    overflow-wrap: anywhere;
+}
+
+.endpoint span {
+    padding: .2rem .4rem;
+    border-radius: .25rem;
+    background: #213939;
+    color: var(--accent);
+    font-weight: 700;
+}
+
+form {
+    display: grid;
+    align-content: start;
+    gap: 1rem;
+    flex: 1;
+}
+
+.field { display: grid; gap: .375rem; }
+.field label { font-size: .875rem; font-weight: 600; }
+
+.field input {
+    width: 100%;
+    min-height: 2.65rem;
+    padding: .5rem .75rem;
+    border: 1px solid var(--border);
+    border-radius: .375rem;
+    background: #101620;
+    color: inherit;
+}
+
+.submit {
+    justify-self: start;
+    padding: .625rem .875rem;
+    border: 0;
+    border-radius: .375rem;
+    background: var(--accent);
+    color: #0c2621;
+    font-weight: 700;
+}
+
+.submit:hover { background: #a8f4e2; }
+.submit:disabled { opacity: .65; cursor: wait; }
+
+.response { border-top: 1px solid var(--border); }
+
+.response-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: .5rem;
+    margin-bottom: .625rem;
+}
+
+.response-heading h3, .status { font-size: .875rem; }
+.status { color: var(--muted); }
+.status[data-state="success"] { color: var(--accent); }
+.status[data-state="error"] { color: #ffb8ad; }
+
+.response pre {
+    min-height: 6rem;
+    max-height: 18rem;
+    margin: 0;
+    padding: .875rem;
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: .375rem;
+    background: #101620;
+    color: var(--muted);
+    font-size: .875rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 44rem) {
+    .container { width: calc(100% - 2rem); }
+    .page-heading { padding-top: 2rem; }
+    .operations { grid-template-columns: minmax(0, 1fr); }
+}

@@ -1,4 +1,4 @@
-# Core Banking Application
+# FastPay
 
 A full-stack banking application built with Spring Boot and React. Version 1 covers the essentials: users can register, log in, check their balance and transfer money. Later versions will harden the application for production (see [Roadmap](#roadmap)).
 
@@ -51,8 +51,8 @@ The codebase uses **package by feature**: each business feature has its own pack
 Planned layout:
 
 ```
-src/main/java/com/banking/core/
-├── CoreApplication.java
+src/main/java/com/banking/fastpay/
+├── FastPayApplication.java
 ├── auth/            # registration, login, security config
 ├── account/         # account entity, balance lookup
 ├── transfer/        # money transfers between accounts
@@ -60,7 +60,7 @@ src/main/java/com/banking/core/
 
 src/main/resources/
 ├── application.properties
-└── db/migration/    # Flyway scripts (V1__init.sql, V2__..., ...)
+└── db/migration/    # Flyway scripts (V1__INIT_DB.sql, V2__..., ...)
 ```
 
 ---
@@ -70,50 +70,55 @@ src/main/resources/
 ### Prerequisites
 
 - JDK 25
-- Docker
-- Node.js and npm (for the React frontend)
+- Docker with the Compose plugin (included in Docker Desktop)
 
-### 1. Start MySQL
+### Windows launcher
 
-```bash
-docker run -d --name banking-mysql \
-  -e MYSQL_ROOT_PASSWORD=root \
-  -e MYSQL_DATABASE=banking \
-  -p 3306:3306 \
-  mysql:8
+Run `.\run_application.bat` to start Docker Desktop if needed, start MySQL with Compose, and launch Spring Boot. The launcher creates `.env` with local MySQL passwords if the file is missing. It opens the developer console in your default browser once FastPay is healthy.
+
+Press Ctrl+C in the launcher terminal to stop the backend. MySQL keeps running in Docker.
+
+### 1. Configure local settings
+
+If you don't have a `.env` file, copy the example from the repository root:
+
+```powershell
+Copy-Item .env.example .env
 ```
 
-### 2. Configure the application
+Docker Compose and Spring Boot both read `.env`. Use one unquoted `KEY=value` pair per line and put comments on separate lines. Shell environment variables take precedence. Commit `.env.example` with disposable defaults only. Git ignores your local `.env`.
 
-Add the datasource and OpenAI settings to `src/main/resources/application.properties` (or supply them as environment variables):
+### 2. Start MySQL
 
-```properties
-spring.datasource.url=jdbc:mysql://localhost:3306/banking
-spring.datasource.username=root
-spring.datasource.password=root
+From the repository root, with Docker running:
 
-spring.jpa.hibernate.ddl-auto=validate
-spring.flyway.enabled=true
-
-spring.ai.openai.api-key=${OPENAI_API_KEY}
+```powershell
+docker compose up -d --wait mysql
 ```
 
-> Keep secrets such as `OPENAI_API_KEY` and database passwords out of version control.
+On first startup, Compose initializes `FastPayDB` and creates the `FastPayAdmin` user with the settings in `.env`. MySQL stores its data in a named volume. When the backend starts, Flyway applies `V1__INIT_DB.sql` to create the `users`, `accounts`, and `transfers` tables. Hibernate checks the schema against any mapped Java entities. Spring AI models are disabled, so startup requires no OpenAI API key.
+
+Compose publishes MySQL on `127.0.0.1:3307`. To use a different host port, set `MYSQL_PORT` in `.env` before starting Compose and the backend. MySQL applies database and user settings when it first initializes the volume.
 
 ### 3. Run the backend
 
-```bash
-./mvnw spring-boot:run        # macOS / Linux / Git Bash
-mvnw.cmd spring-boot:run      # Windows
+```powershell
+.\mvnw.cmd spring-boot:run
 ```
 
-The API starts on `http://localhost:8080`. Check health at `http://localhost:8080/actuator/health`.
+On macOS or Linux, run `./mvnw spring-boot:run`. Check `http://localhost:8080/actuator/health` for `{"status":"UP"}`.
+
+Open the [developer console](http://localhost:8080/dev/index.html) to send registration and login requests and inspect their HTTP status and response body. Both endpoints currently return `501 Not Implemented` for valid requests.
 
 ### 4. Run the tests
 
-```bash
-./mvnw test
+Keep MySQL running for the Spring Boot context test.
+
+```powershell
+.\mvnw.cmd test
 ```
+
+On macOS or Linux, run `./mvnw test`. When you are done, `docker compose stop mysql` stops the database and preserves its data.
 
 ---
 

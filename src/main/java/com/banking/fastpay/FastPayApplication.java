@@ -1,13 +1,13 @@
-package com.banking.core;
+package com.banking.fastpay;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 @SpringBootApplication
-public class CoreApplication {
+public class FastPayApplication {
 
 	public static void main(String[] args) {
-		SpringApplication.run(CoreApplication.class, args);
+		SpringApplication.run(FastPayApplication.class, args);
 	}
 
 }

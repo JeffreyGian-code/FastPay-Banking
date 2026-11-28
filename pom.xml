@@ -9,9 +9,9 @@
 		<relativePath/> <!-- lookup parent from repository -->
 	</parent>
 	<groupId>com.banking</groupId>
-	<artifactId>core</artifactId>
+	<artifactId>fastpay</artifactId>
 	<version>0.0.1-SNAPSHOT</version>
-	<name/>
+	<name>FastPay</name>
 	<description/>
 	<url/>
 	<licenses>
