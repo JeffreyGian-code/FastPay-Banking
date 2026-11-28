@@ -1,4 +1,4 @@
-# Core Banking Engineering Roadmap
+# FastPay Engineering Roadmap
 
 > **Goal:** Evolve a simple CRUD banking application into a reliable, secure, observable **banking simulator** while learning Java and Spring Boot one production problem at a time.
 >
@@ -6,7 +6,7 @@
 >
 > **Architecture:** Package-by-feature modular monolith initially. A **separate payment gateway project** comes later and communicates through authenticated APIs.
 >
-> **Project:** `D:\workspace\playground\core` · Root package: `com.banking.core` · Entry point: `CoreApplication.java`
+> **Project:** FastPay · Root package: `com.banking.fastpay` · Entry point: `FastPayApplication.java`
 
 ## How to use this roadmap
 

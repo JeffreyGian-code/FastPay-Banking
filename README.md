@@ -1,4 +1,4 @@
-# Core Banking Application
+# FastPay
 
 A full-stack banking application built with Spring Boot and React. Version 1 covers the essentials: users can register, log in, check their balance and transfer money. Later versions will harden the application for production (see [Roadmap](#roadmap)).
 
@@ -51,8 +51,8 @@ The codebase uses **package by feature**: each business feature has its own pack
 Planned layout:
 
 ```
-src/main/java/com/banking/core/
-├── CoreApplication.java
+src/main/java/com/banking/fastpay/
+├── FastPayApplication.java
 ├── auth/            # registration, login, security config
 ├── account/         # account entity, balance lookup
 ├── transfer/        # money transfers between accounts
@@ -90,7 +90,7 @@ From the repository root, with Docker running:
 docker compose up -d --wait mysql
 ```
 
-Compose initializes an empty `banking` database and stores its data in a named volume. Spring Boot uses the same local connection defaults. Flyway migrations and Hibernate schema management are disabled until the first migration is added. Spring AI models are disabled, so startup requires no OpenAI API key.
+On first startup, Compose initializes `FastPayDB` and creates the `FastPayAdmin` user with the settings in `.env`. MySQL stores its data in a named volume. Flyway migrations and Hibernate schema management are disabled until the first migration is added. Spring AI models are disabled, so startup requires no OpenAI API key.
 
 Compose publishes MySQL on `127.0.0.1:3307`. To use a different host port, set `MYSQL_PORT` in `.env` before starting Compose and the backend. MySQL applies database and user settings when it first initializes the volume.
 
