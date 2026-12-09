@@ -65,7 +65,7 @@ for (const form of document.querySelectorAll("[data-request]")) {
         try {
             const response = await fetch(form.action, {
                 method: "POST",
-                headers: { "Content-Type": "application/json", "Accept": "application/json" },
+                headers: { "Content-Type": "application/json", "Accept": "application/json, text/plain" },
                 body: JSON.stringify(payload),
             });
 
