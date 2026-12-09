@@ -3,11 +3,13 @@ package com.banking.fastpay.auth;
 import com.banking.fastpay.auth.dto.LoginRequest;
 import com.banking.fastpay.auth.dto.LoginResponse;
 import com.banking.fastpay.auth.dto.RegisterRequest;
-import com.banking.fastpay.auth.dto.RegisterResponse;
 import jakarta.validation.Valid;
+import java.util.stream.Collectors;
+import org.springframework.context.support.DefaultMessageSourceResolvable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -28,12 +30,20 @@ class AuthController {
 	}
 
 	@PostMapping(REGISTER_PATH)
-	ResponseEntity<RegisterResponse> register(@Valid @RequestBody RegisterRequest request) {
-		if (!request.password().equals(request.confirmPassword())) {
-			return ResponseEntity.badRequest().build();
+	ResponseEntity<String> register(@Valid @RequestBody RegisterRequest request, BindingResult validation) {
+		if (validation.hasErrors()) {
+			String messages = validation.getAllErrors().stream()
+					.map(DefaultMessageSourceResolvable::getDefaultMessage)
+					.collect(Collectors.joining("\n"));
+			return ResponseEntity.badRequest().contentType(MediaType.TEXT_PLAIN).body(messages);
 		}
 
-		return ResponseEntity.status(HttpStatus.CREATED).body(authService.register(request));
+		return switch (authService.register(request)) {
+			case ALREADY_REGISTERED -> ResponseEntity.status(HttpStatus.CONFLICT)
+					.contentType(MediaType.TEXT_PLAIN).body("account already registered");
+			case COMPLETED -> ResponseEntity.status(HttpStatus.CREATED)
+					.contentType(MediaType.TEXT_PLAIN).body("registration completed");
+		};
 	}
 
 	@PostMapping(LOGIN_PATH)

@@ -2,7 +2,7 @@
 
 A full-stack banking application built with Spring Boot and React. Version 1 covers the essentials: users can register, log in, check their balance and transfer money. Later versions will harden the application for production (see [Roadmap](#roadmap)).
 
-> **Status:** early development. The Spring Boot project is scaffolded; v1 features are not implemented yet.
+> **Status:** early development. The Spring Boot backend supports user registration. Login, balance checks, transfers, and the React app are planned.
 
 ---
 
@@ -108,17 +108,17 @@ Compose publishes MySQL on `127.0.0.1:3307`. To use a different host port, set `
 
 On macOS or Linux, run `./mvnw spring-boot:run`. Check `http://localhost:8080/actuator/health` for `{"status":"UP"}`.
 
-Open the [developer console](http://localhost:8080/dev/index.html) to send registration and login requests and inspect their HTTP status and response body. Both endpoints currently return `501 Not Implemented` for valid requests.
+Open the [developer console](http://localhost:8080/dev/index.html) to send registration and login requests and inspect their HTTP status and response body. Registration saves a user in MySQL with a normalized email and BCrypt password hash, then returns `201 Created` with `registration completed`. An existing email returns `409 Conflict` with `account already registered`. Invalid input returns `400 Bad Request` with validation feedback. Bank account creation is planned, and login still returns `501 Not Implemented` for valid requests.
 
 ### 4. Run the tests
 
-Keep MySQL running for the Spring Boot context test.
+Start Docker Desktop before running the full suite. Testcontainers starts a disposable MySQL 8.4 database for the Spring Boot tests. The suite uses its own database and does not require the Compose database or local credentials.
 
 ```powershell
 .\mvnw.cmd test
 ```
 
-On macOS or Linux, run `./mvnw test`. When you are done, `docker compose stop mysql` stops the database and preserves its data.
+On macOS or Linux, run `./mvnw test`. Run only the registration unit tests with `.\mvnw.cmd "-Dtest=RegisterRequestTests,AuthServiceTests,AuthControllerValidationTests" test`. Those tests do not require Docker.
 
 ---
 

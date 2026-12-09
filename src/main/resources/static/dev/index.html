@@ -33,14 +33,15 @@
                     <h2 id="register-title">Register</h2>
                     <div class="endpoint"><span>POST</span><code>/fastpay/auth/register</code></div>
                 </header>
-                <form method="post" action="/fastpay/auth/register" data-request>
+                <form method="post" action="/fastpay/auth/register" data-request novalidate>
                     <div class="field">
                         <label for="register-email">Email</label>
                         <input id="register-email" name="email" type="email" autocomplete="email" required>
                     </div>
                     <div class="field">
                         <label for="register-password">Password</label>
-                        <input id="register-password" name="password" type="password" autocomplete="new-password" required>
+                        <input id="register-password" name="password" type="password" autocomplete="new-password" aria-describedby="register-password-rules" required>
+                        <small id="register-password-rules">Use at least 6 characters and at least 4 letters, including an uppercase and a lowercase letter. The maximum is 72 bytes in UTF-8.</small>
                     </div>
                     <div class="field">
                         <label for="register-confirm">Confirm password</label>
