@@ -45,6 +45,21 @@ try {
         Write-Host 'Created .env with local MySQL passwords.'
     }
 
+    if (-not $env:FASTPAY_JWT_SIGNING_KEY -and
+            -not (Select-String -LiteralPath '.env' -Pattern '^\s*FASTPAY_JWT_SIGNING_KEY\s*=\s*\S')) {
+        $keyBytes = New-Object byte[] 32
+        $random = [Security.Cryptography.RandomNumberGenerator]::Create()
+        try {
+            $random.GetBytes($keyBytes)
+        } finally {
+            $random.Dispose()
+        }
+        $encodedKey = [Convert]::ToBase64String($keyBytes)
+        [IO.File]::AppendAllText((Join-Path (Get-Location).Path '.env'),
+            "`r`nFASTPAY_JWT_SIGNING_KEY=$encodedKey`r`n")
+        Write-Host 'Added a local JWT signing key to .env.'
+    }
+
     $port = $env:SERVER_PORT
     if (-not $port) {
         $portSetting = Select-String -LiteralPath '.env' -Pattern '^SERVER_PORT\s*=\s*(\d+)\s*$' |
