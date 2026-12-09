@@ -12,7 +12,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; }
 h1, h2, h3, p { margin: 0; }
-button, input { font: inherit; }
+button, input, select, textarea { font: inherit; }
 button { cursor: pointer; }
 code, pre { font-family: var(--mono); }
 [hidden] { display: none !important; }
@@ -54,6 +54,7 @@ code, pre { font-family: var(--mono); }
 
 .tabs {
     display: flex;
+    flex-wrap: wrap;
     border-bottom: 1px solid var(--border);
     margin-bottom: 1.5rem;
 }
@@ -123,7 +124,7 @@ form {
 .field { display: grid; gap: .375rem; }
 .field label { font-size: .875rem; font-weight: 600; }
 
-.field input {
+.field :is(input, select, textarea), #login-copy-fallback {
     width: 100%;
     min-height: 2.65rem;
     padding: .5rem .75rem;
@@ -132,6 +133,17 @@ form {
     background: #101620;
     color: inherit;
 }
+
+.field textarea { resize: vertical; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: .625rem; }
+#login-actions { margin-top: .75rem; }
+.full-width { grid-column: 1 / -1; }
+.onboarding-step { border-top: 1px solid var(--border); }
+.field-grid { display: grid; gap: 1rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.check { display: flex; align-items: baseline; gap: .45rem; font-size: .9rem; }
+.policy { color: var(--muted); }
+.policy summary { cursor: pointer; color: var(--accent); }
+.policy p { margin-top: .5rem; }
 
 .submit {
     justify-self: start;
@@ -145,6 +157,8 @@ form {
 
 .submit:hover { background: #a8f4e2; }
 .submit:disabled { opacity: .65; cursor: wait; }
+.submit.secondary { border: 1px solid var(--border); background: #101620; color: var(--accent); }
+.submit.secondary:hover { background: #192b30; }
 
 .response { border-top: 1px solid var(--border); }
 
@@ -181,4 +195,5 @@ form {
     .container { width: calc(100% - 2rem); }
     .page-heading { padding-top: 2rem; }
     .operations { grid-template-columns: minmax(0, 1fr); }
+    .field-grid { grid-template-columns: minmax(0, 1fr); }
 }

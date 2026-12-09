@@ -1,8 +1,8 @@
 # FastPay registration and login API
 
-**Status** · Planned
+**Status** · Implemented
 
-FastPay v1 uses email and password for signup and login. Registration creates a customer and their bank account. Login returns a short-lived JSON Web Token (JWT) that React sends with protected API requests.
+FastPay v1 uses email and password for signup and login. Registration creates a user. Login returns a short-lived JSON Web Token (JWT). Signed-in users can check their account status and open a savings account through the onboarding API. [Customer onboarding decision](fastpay-onboarding.md)
 
 ## Authentication controller
 
@@ -22,7 +22,6 @@ Place these data transfer objects in `com.banking.fastpay.auth.dto`. The field n
 | Class | Fields | Used by |
 | --- | --- | --- |
 | `RegisterRequest` | `String email`, `String password`, `String confirmPassword` | Registration request |
-| `RegisterResponse` | `UUID accountPublicId` | Successful registration |
 | `LoginRequest` | `String email`, `String password` | Login request |
 | `LoginResponse` | `String accessToken`, `String tokenType`, `long expiresInSeconds` | Successful login |
 
@@ -41,14 +40,8 @@ The signup form shows **Password** and **Confirm password** fields. React can sh
 ```
 
 1. Require both password entries and check that they match before hashing the password or creating any records. Use `confirmPassword` only for this comparison, then encode `password` with Spring Security's `PasswordEncoder`.
-2. Insert the user and an active INR customer account with a zero balance in one database transaction. Generate the account's public UUID on the server.
-3. Return `201 Created` after the transaction commits. React can then direct the user to login.
-
-```json
-{
-  "accountPublicId": "6cca5779-454e-4522-8bf5-833cb723f21f"
-}
-```
+2. Insert the user with the password hash and UTC registration timestamp.
+3. Return `201 Created` with the plain-text body `registration completed`. The client can then direct the user to login.
 
 Use `400 Bad Request` for invalid input. For a mismatch, show “Passwords do not match” on the confirmation field. Use `409 Conflict` if the normalized email already exists. The database's unique email constraint resolves concurrent signup attempts for the same address.
 
@@ -72,7 +65,7 @@ The login handler accepts JSON with `email` and `password`.
 
 The JWT uses `sub` for the stable `users.id`, `iss` for the FastPay issuer, `aud` for the FastPay API, and `iat` and `exp` for issue and expiry times. FastPay keeps the signing key outside the repository. Spring Security validates the signature, expected issuer and audience, and expiry. Balance and transfer operations use the verified subject to look up account ownership. [Spring Security JWT reference](https://docs.spring.io/spring-security/reference/servlet/oauth2/resource-server/jwt.html)
 
-React holds the access token in memory and sends `Authorization: Bearer <token>` on protected requests. Reloading the page or signing out clears the browser's copy. Any issued copy can be used until it expires. The user signs in again after a reload or expiry.
+The developer console holds the access token in page memory and sends `Authorization: Bearer <token>` on protected requests. The copy button supports pasting the login response into the onboarding and dashboard tabs. Any issued copy can be used until expiry. Reloading clears the console's in-memory copy.
 
 ## Remaining login security risks
 
@@ -85,6 +78,5 @@ React holds the access token in memory and sends `Authorization: Bearer <token>`
 | Existing table | Authentication use |
 | --- | --- |
 | `users` | Save the normalized `email` and one encoded `password_hash`. Use `id` as the JWT subject. |
-| `accounts` | Link the customer account through `user_id`. Return `public_id` as `accountPublicId`. |
 
-The first version uses the existing [FastPay data model](fastpay-data-model.md) and needs no token table or additional migration. Refresh tokens and server-side token revocation can be designed if FastPay later needs persistent sign-in. The exact signup password rules and shared error response body are open implementation decisions.
+Registration and login use the existing `users` table. Refresh tokens and server-side token revocation can be designed if FastPay later needs persistent sign-in. [FastPay data model](fastpay-data-model.md)
