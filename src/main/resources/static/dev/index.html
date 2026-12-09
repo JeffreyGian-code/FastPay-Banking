@@ -23,6 +23,8 @@
 
         <div class="tabs" role="tablist" aria-label="API sections">
             <button type="button" id="auth-tab" role="tab" aria-selected="true" aria-controls="auth-panel">/auth</button>
+            <button type="button" id="onboarding-tab" role="tab" aria-selected="false" aria-controls="onboarding-panel" tabindex="-1">/onboarding</button>
+            <button type="button" id="dashboard-tab" role="tab" aria-selected="false" aria-controls="dashboard-panel" tabindex="-1">/dashboard</button>
         </div>
 
         <noscript><p>Enable JavaScript to send requests from the console.</p></noscript>
@@ -63,7 +65,7 @@
                     <h2 id="login-title">Login</h2>
                     <div class="endpoint"><span>POST</span><code>/fastpay/auth/login</code></div>
                 </header>
-                <form method="post" action="/fastpay/auth/login" data-request>
+                <form method="post" action="/fastpay/auth/login" id="login-form" data-request>
                     <div class="field">
                         <label for="login-email">Email</label>
                         <input id="login-email" name="email" type="email" autocomplete="username" required>
@@ -80,6 +82,140 @@
                         <p class="status" role="status" data-status>Awaiting request</p>
                     </div>
                     <pre data-body tabindex="0" aria-label="Login response body">No response yet.</pre>
+                    <div class="actions" id="login-actions" hidden>
+                        <button class="submit secondary" id="copy-login-response" type="button">Copy login response</button>
+                        <button class="submit secondary" id="login-next-tab" type="button" hidden></button>
+                        <p class="status" id="login-next-status" role="status"></p>
+                        <textarea id="login-copy-fallback" rows="3" aria-label="Login response to copy" readonly hidden></textarea>
+                    </div>
+                </section>
+            </article>
+        </section>
+        <section class="operations" id="onboarding-panel" role="tabpanel" aria-labelledby="onboarding-tab" hidden>
+            <article class="operation full-width">
+                <header class="operation-heading">
+                    <h2>Customer onboarding</h2>
+                    <div class="endpoint"><span>POST</span><code>/fastpay/accounts</code></div>
+                </header>
+                <form id="onboarding-access" autocomplete="off">
+                    <div class="field">
+                        <label for="onboarding-login-response">Paste your login response from /auth</label>
+                        <textarea id="onboarding-login-response" rows="3" spellcheck="false" required></textarea>
+                    </div>
+                    <div class="actions">
+                        <button class="submit" type="submit">Check account status</button>
+                        <button class="submit secondary" type="button" id="open-dashboard" hidden>Open /dashboard</button>
+                    </div>
+                    <p class="status" id="onboarding-status" role="status"></p>
+                </form>
+                <form id="personal-details" class="onboarding-step" autocomplete="off" hidden>
+                    <h3>Personal information and consent</h3>
+                    <div class="field-grid">
+                        <div class="field">
+                            <label for="first-name">First name</label>
+                            <input id="first-name" name="firstName" required>
+                        </div>
+                        <div class="field">
+                            <label for="middle-name">Middle name (optional)</label>
+                            <input id="middle-name" name="middleName">
+                        </div>
+                        <div class="field">
+                            <label for="last-name">Last name</label>
+                            <input id="last-name" name="lastName" required>
+                        </div>
+                        <div class="field">
+                            <label for="date-of-birth">Date of birth</label>
+                            <input id="date-of-birth" name="dateOfBirth" type="date" required>
+                            <p class="status">Age <output for="date-of-birth" id="calculated-age">—</output> · Minimum 18</p>
+                        </div>
+                        <div class="field">
+                            <label for="gender">Gender</label>
+                            <select id="gender" name="gender" required>
+                                <option value="">Select gender</option><option value="MALE">Male</option><option value="FEMALE">Female</option>
+                            </select>
+                        </div>
+                        <div class="field">
+                            <label for="occupation">Occupation</label>
+                            <select id="occupation" name="occupation" required>
+                                <option value="">Select occupation</option>
+                                <option value="SALARIED">Salaried</option><option value="SELF_EMPLOYED">Self-employed</option>
+                                <option value="STUDENT">Student</option><option value="RETIRED">Retired</option>
+                                <option value="UNEMPLOYED">Unemployed</option><option value="HOMEMAKER">Homemaker</option>
+                                <option value="OTHER">Other</option>
+                            </select>
+                        </div>
+                        <div class="field full-width">
+                            <label for="address">Residential address</label>
+                            <textarea id="address" name="addressLine" rows="2" required></textarea>
+                        </div>
+                        <div class="field">
+                            <label for="country">Country</label>
+                            <select id="country" name="countryCode" required><option value="IN">India</option></select>
+                        </div>
+                        <div class="field">
+                            <label for="state">State or union territory</label>
+                            <select id="state" name="stateCode" required><option value="">Select state or territory</option></select>
+                        </div>
+                        <div class="field">
+                            <label for="postal-code">Postal PIN code</label>
+                            <input id="postal-code" name="postalCode" type="text" inputmode="numeric" pattern="[1-9][0-9]{5}" maxlength="6" required>
+                            <button class="submit secondary" id="lookup-postal-code" type="button">Find localities</button>
+                        </div>
+                        <div class="field">
+                            <label for="city">City or locality</label>
+                            <select id="city" name="city" required><option value="">Find localities by PIN code</option></select>
+                            <p class="status" id="postal-status" role="status"></p>
+                        </div>
+                    </div>
+                    <details class="policy">
+                        <summary id="privacy-title">Privacy policy</summary>
+                        <p id="privacy-notice"></p>
+                    </details>
+                    <label class="check"><input id="privacy-acknowledged" name="privacyAcknowledged" type="checkbox" required> I acknowledge the privacy policy (required).</label>
+                    <label class="check"><input name="analyticsConsent" type="checkbox"> I consent to usage analytics to improve FastPay (optional).</label>
+                    <button class="submit" type="submit">Continue to MPIN setup</button>
+                </form>
+                <form id="mpin-setup" class="onboarding-step" autocomplete="off" hidden>
+                    <h3>Set up your MPIN</h3>
+                    <p class="status">Use six digits. Avoid repeated digits and sequences such as 123456 or 654321.</p>
+                    <div class="field-grid">
+                        <div class="field">
+                            <label for="mpin">MPIN</label>
+                            <input id="mpin" name="mpin" type="password" autocomplete="off" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required>
+                        </div>
+                        <div class="field">
+                            <label for="confirm-mpin">Confirm MPIN</label>
+                            <input id="confirm-mpin" name="confirmMpin" type="password" autocomplete="off" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required>
+                        </div>
+                    </div>
+                    <div class="actions">
+                        <button class="submit secondary" id="back-to-details" type="button">Back</button>
+                        <button class="submit" type="submit">Create savings account</button>
+                    </div>
+                    <p class="status" id="creation-status" role="status"></p>
+                </form>
+            </article>
+        </section>
+        <section class="operations" id="dashboard-panel" role="tabpanel" aria-labelledby="dashboard-tab" hidden>
+            <article class="operation full-width">
+                <header class="operation-heading">
+                    <h2>Account dashboard</h2>
+                    <div class="endpoint"><span>GET</span><code>/fastpay/accounts/me</code></div>
+                </header>
+                <form id="dashboard-access" autocomplete="off">
+                    <div class="field">
+                        <label for="dashboard-login-response">Paste your login response from /auth</label>
+                        <textarea id="dashboard-login-response" rows="3" spellcheck="false" required></textarea>
+                    </div>
+                    <div class="actions">
+                        <button class="submit" type="submit">Load dashboard</button>
+                        <button class="submit secondary" id="open-onboarding" type="button" hidden>Open /onboarding</button>
+                    </div>
+                    <p class="status" id="dashboard-status" role="status"></p>
+                </form>
+                <section class="response" id="dashboard-account" aria-labelledby="account-details-title" hidden>
+                    <div class="response-heading"><h3 id="account-details-title">Account details</h3></div>
+                    <pre id="account-details" tabindex="0"></pre>
                 </section>
             </article>
         </section>

@@ -11,11 +11,14 @@ import org.testcontainers.mysql.MySQLContainer;
 @TestConfiguration(proxyBeanMethods = false)
 public class MySqlTestConfiguration {
 	@Bean
-	DynamicPropertyRegistrar jwtSigningKeyProperty() {
-		byte[] key = new byte[32];
-		new SecureRandom().nextBytes(key);
-		String encoded = Base64.getEncoder().encodeToString(key);
-		return properties -> properties.add("FASTPAY_JWT_SIGNING_KEY", () -> encoded);
+	DynamicPropertyRegistrar securitySecretProperties() {
+		var random = new SecureRandom();
+		String signingKey = Base64.getEncoder().encodeToString(random.generateSeed(32));
+		String pepper = Base64.getEncoder().encodeToString(random.generateSeed(32));
+		return properties -> {
+			properties.add("FASTPAY_JWT_SIGNING_KEY", () -> signingKey);
+			properties.add("FASTPAY_MPIN_PEPPER", () -> pepper);
+		};
 	}
 
 	@Bean

@@ -1,0 +1,59 @@
+package com.banking.fastpay.onboarding;
+
+import java.math.BigDecimal;
+import java.util.UUID;
+import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.FlywayException;
+import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.testcontainers.mysql.MySQLContainer;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class OnboardingMigrationTests {
+	@Test
+	void migrationPreservesOwnedAccountsAndStopsBeforeChangingAnOwnerlessLegacyAccount() {
+		try (var mysql = new MySQLContainer("mysql:8.4").withDatabaseName("fastpay_migration_test")) {
+			mysql.start();
+			var source = new DriverManagerDataSource(mysql.getJdbcUrl(), mysql.getUsername(), mysql.getPassword());
+			var jdbc = new JdbcTemplate(source);
+			Flyway.configure().dataSource(source).target("1").load().migrate();
+			jdbc.update("INSERT INTO users (email, password_hash, created_at) VALUES ('legacy@example.com', 'fixture', UTC_TIMESTAMP(6))");
+			long owner = jdbc.queryForObject("SELECT id FROM users WHERE email='legacy@example.com'", Long.class);
+			String owned = UUID.randomUUID().toString();
+			String reserve = UUID.randomUUID().toString();
+			jdbc.update("""
+					INSERT INTO accounts (public_id,user_id,kind,status,currency,balance,created_at)
+					VALUES (?,?,'CUSTOMER','FROZEN','INR',12.34,UTC_TIMESTAMP(6)),
+					(?,NULL,'SIMULATOR_RESERVE','ACTIVE','INR',56.78,UTC_TIMESTAMP(6))
+					""", owned, owner, reserve);
+			var previousAccounts = jdbc.queryForList("SELECT * FROM accounts ORDER BY id");
+			var flyway = Flyway.configure().dataSource(source).load();
+			assertThatThrownBy(flyway::migrate).isInstanceOf(FlywayException.class)
+					.hasMessageContaining("chk_accounts_customer");
+			assertThat(jdbc.queryForList("SELECT * FROM accounts ORDER BY id")).isEqualTo(previousAccounts);
+			assertThat(jdbc.queryForObject("""
+					SELECT IS_NULLABLE FROM information_schema.columns
+					WHERE table_schema=DATABASE() AND table_name='accounts' AND column_name='user_id'
+					""", String.class)).isEqualTo("YES");
+
+			// Remove only the synthetic reserve from this disposable test database.
+			jdbc.update("DELETE FROM accounts WHERE public_id=?", reserve);
+			flyway.repair();
+			assertThat(flyway.migrate().migrationsExecuted).isOne();
+			assertThat(flyway.migrate().migrationsExecuted).isZero();
+			assertThat(jdbc.queryForMap("SELECT * FROM accounts WHERE public_id=?", owned))
+					.containsAllEntriesOf(previousAccounts.getFirst()).containsEntry("account_type", "SAVINGS")
+					.containsEntry("balance", new BigDecimal("12.34"));
+			assertThat(jdbc.queryForObject("""
+					SELECT IS_NULLABLE FROM information_schema.columns
+					WHERE table_schema=DATABASE() AND table_name='accounts' AND column_name='user_id'
+					""", String.class)).isEqualTo("NO");
+			assertThatThrownBy(() -> jdbc.update("UPDATE accounts SET user_id=? WHERE public_id=?", owner + 100L, owned))
+					.isInstanceOf(DataIntegrityViolationException.class);
+		}
+	}
+}

@@ -1,6 +1,6 @@
 # FastPay v1 data model
 
-FastPay needs three MySQL InnoDB tables for registration, login, balance lookup, and internal transfer history. `users` holds customer identities and credentials, `accounts` holds current balances, and `transfers` records completed movements. Assume one customer account per registered user, INR as the simulator currency, and zero opening balances for customers.
+The core MySQL InnoDB tables cover registration, login, balance lookup, and internal transfer history. `users` holds customer identities and credentials, `accounts` holds current balances, and `transfers` records completed movements. V2 adds customer profiles, consent history, MPIN credentials, and the account creation rate limit. [Customer onboarding decision](fastpay-onboarding.md)
 
 ```mermaid
 erDiagram
@@ -9,11 +9,11 @@ erDiagram
     accounts ||..o{ transfers : receives
 ```
 
-Registration creates a user and their customer account in one transaction. A customer account has exactly one owner. A simulator reserve account has no user owner. Each transfer has exactly one source and one destination.
+Registration creates a user. Onboarding creates the user's sole customer account together with their profile, consent records, and MPIN credential. Each account has exactly one owner. Each transfer has exactly one source and one destination.
 
 ## Tables and constraints
 
-All columns are `NOT NULL` except `accounts.user_id` for reserve accounts. Use signed `BIGINT` identity primary keys internally, random UUIDs stored as `CHAR(36)` for public account and transfer references, and `DATETIME(6)` timestamps written in UTC. Use exact comparisons for canonical identifiers. Use foreign keys with default restrictive behavior to preserve historical references.
+The three core tables use `NOT NULL` columns. Use signed `BIGINT` identity primary keys internally, random UUIDs stored as `CHAR(36)` for public account and transfer references, and `DATETIME(6)` timestamps written in UTC. Use exact comparisons for canonical identifiers. Use foreign keys with default restrictive behavior to preserve historical references.
 
 ### `users`
 
@@ -32,14 +32,15 @@ Apply the same email normalization at registration and login. Trim surrounding w
 | --- | --- | --- |
 | `id` | `BIGINT` | Primary key |
 | `public_id` | `CHAR(36)` | Unique account reference shared with the sender |
-| `user_id` | `BIGINT` | Nullable foreign key to `users.id`, unique for customer ownership |
-| `kind` | `VARCHAR(20)` | `CUSTOMER` or `SIMULATOR_RESERVE` |
+| `user_id` | `BIGINT` | Unique, required foreign key to `users.id` |
+| `kind` | `VARCHAR(20)` | `CUSTOMER` |
+| `account_type` | `VARCHAR(10)` | `SAVINGS` |
 | `status` | `VARCHAR(10)` | `ACTIVE`, `FROZEN`, or `CLOSED` |
 | `currency` | `CHAR(3)` | `INR` in v1, immutable once opened |
 | `balance` | `DECIMAL(19,2)` | Default `0.00`, check `balance >= 0` |
 | `created_at` | `DATETIME(6)` | Account opening time |
 
-Add a table check requiring `user_id IS NOT NULL` for `CUSTOMER` and `user_id IS NULL` for `SIMULATOR_RESERVE`. Add checks for the allowed status and currency. Treat ownership and kind as immutable. Only `ACTIVE` accounts participate in transfers. The service can close an account only at zero balance and retains its row for history. Any status change must use the same account lock as transfer posting.
+The table checks enforce customer kind, savings account type, status, and currency. Treat ownership, kind, and account type as immutable. Only `ACTIVE` accounts participate in transfers. The service can close an account only at zero balance and retains its row for history. Any status change must use the same account lock as transfer posting.
 
 ### `transfers`
 
@@ -64,11 +65,11 @@ Index `(source_account_id, posted_at, id)` and `(destination_account_id, posted_
 3. Verify that the source still belongs to the caller, the accounts are distinct and active, both are customer accounts for a public transfer, and their currencies match. Require enough funds in the source and verify that the resulting destination balance fits the column's precision.
 4. Subtract the amount from the source, add it to the destination, and insert one transfer row. Commit all three writes together. A rejection or rollback must leave both balances and transfer history as they were.
 
-Customer balances begin at zero. A development or test fixture can initialize a reserve with a documented starting supply and fund customers by posting reserve-to-customer transfers through a trusted fixture path. That path uses the same atomic debit, credit, and transfer record. Public transfers can move funds only between customer accounts.
+Customer balances begin at zero. Simulation funding requires a separate design. Public transfers can move funds only between customer accounts.
 
 ## Roadmap extensions
 
 - **Level 6, idempotency.** Add a `transfer_requests` table with a unique `(user_id, idempotency_key)`, request fingerprint, status, and final outcome, with a transfer foreign key for successful posts. Commit a successful outcome with its transfer. Until this exists, submitting a fresh request after an ambiguous timeout can post a second transfer.
-- **Level 8, ledger.** Backfill one signed debit and one equal credit per historical transfer, using the transfer ID to make the backfill repeatable. Record the original reserve supply as an opening posting with a system counterpart. Reconcile the reconstructed balances before switching to ledger-backed balances, and continue updating the stored balance projection in the same transaction as new postings. Post corrections as new reversing movements.
+- **Level 8, ledger.** Backfill one signed debit and one equal credit per historical transfer, using the transfer ID to make the backfill repeatable. Reconcile the reconstructed balances before switching to ledger-backed balances, and continue updating the stored balance projection in the same transaction as new postings. Post corrections as new reversing movements.
 
 The first Flyway migration should create these three tables and their constraints. The implementation should verify the migration and exercise duplicate registration, atomic rollback, concurrent debits, and both sides of transfer history against MySQL 8.4. See the [FastPay engineering roadmap](../../roadmap.md).
