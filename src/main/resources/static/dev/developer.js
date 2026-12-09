@@ -40,7 +40,11 @@ function formatBody(rawBody) {
     if (rawBody === "") return "Empty response body.";
 
     try {
-        return JSON.stringify(JSON.parse(rawBody), null, 2);
+        const response = JSON.parse(rawBody);
+        if (response && Object.hasOwn(response, "accessToken")) {
+            response.accessToken = "[redacted]";
+        }
+        return JSON.stringify(response, null, 2);
     } catch {
         return rawBody;
     }

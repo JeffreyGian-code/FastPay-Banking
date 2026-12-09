@@ -32,4 +32,16 @@ public class User {
 		this.passwordHash = passwordHash;
 		this.createdAt = createdAt;
 	}
+
+	Long id() {
+		return id;
+	}
+
+	String email() {
+		return email;
+	}
+
+	String passwordHash() {
+		return passwordHash;
+	}
 }

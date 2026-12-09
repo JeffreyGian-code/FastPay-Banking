@@ -7,8 +7,6 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
-import java.nio.charset.StandardCharsets;
-import java.util.Locale;
 import org.hibernate.validator.constraints.CodePointLength;
 
 public record RegisterRequest(
@@ -23,15 +21,13 @@ public record RegisterRequest(
 		@NotEmpty(message = "Confirm password is required.") String confirmPassword) {
 
 	public RegisterRequest {
-		if (email != null) {
-			email = email.strip().toLowerCase(Locale.ROOT);
-		}
+		email = CredentialInput.normalizeEmail(email);
 	}
 
 	@JsonIgnore
 	@AssertTrue(message = "Password must be at most 72 bytes in UTF-8.")
 	public boolean isPasswordWithinBcryptLimit() {
-		return password == null || password.getBytes(StandardCharsets.UTF_8).length <= 72;
+		return CredentialInput.fitsBcrypt(password);
 	}
 
 	@JsonIgnore

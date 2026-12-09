@@ -3,12 +3,20 @@ package com.banking.fastpay.auth;
 import com.banking.fastpay.auth.dto.LoginRequest;
 import com.banking.fastpay.auth.dto.LoginResponse;
 import com.banking.fastpay.auth.dto.RegisterRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import java.io.IOException;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.support.DefaultMessageSourceResolvable;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -19,14 +27,17 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping(path = AuthController.BASE_PATH, consumes = MediaType.APPLICATION_JSON_VALUE)
 class AuthController {
+	private static final Logger LOG = LoggerFactory.getLogger(AuthController.class);
 	static final String BASE_PATH = "/fastpay/auth";
 	static final String REGISTER_PATH = "/register";
 	static final String LOGIN_PATH = "/login";
 
 	private final AuthService authService;
+	private final LoginService loginService;
 
-	AuthController(AuthService authService) {
+	AuthController(AuthService authService, LoginService loginService) {
 		this.authService = authService;
+		this.loginService = loginService;
 	}
 
 	@PostMapping(REGISTER_PATH)
@@ -47,12 +58,29 @@ class AuthController {
 	}
 
 	@PostMapping(LOGIN_PATH)
-	ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
-		return ResponseEntity.ok(authService.login(request));
+	ResponseEntity<?> login(@Valid @RequestBody LoginRequest request, BindingResult validation) {
+		if (validation.hasErrors()) {
+			return loginError(HttpStatus.BAD_REQUEST, "Enter a valid email and password.");
+		}
+
+		try {
+			LoginResponse response = loginService.login(request);
+			return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(response);
+		} catch (BadCredentialsException exception) {
+			return loginError(HttpStatus.UNAUTHORIZED, "Incorrect email or password.");
+		} catch (RuntimeException exception) {
+			LOG.error("Login failed unexpectedly.");
+			return loginError(HttpStatus.INTERNAL_SERVER_ERROR, "Login failed.");
+		}
 	}
 
-	@ExceptionHandler(AuthService.NotImplementedException.class)
-	ResponseEntity<Void> authNotImplemented() {
-		return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
+	private ResponseEntity<ProblemDetail> loginError(HttpStatus status, String message) {
+		return ResponseEntity.status(status).cacheControl(CacheControl.noStore())
+				.body(ProblemDetail.forStatusAndDetail(status, message));
+	}
+
+	@ExceptionHandler(HttpMessageNotReadableException.class)
+	void invalidJson(HttpServletResponse response) throws IOException {
+		response.sendError(HttpStatus.BAD_REQUEST.value());
 	}
 }

@@ -74,6 +74,12 @@ The JWT uses `sub` for the stable `users.id`, `iss` for the FastPay issuer, `aud
 
 React holds the access token in memory and sends `Authorization: Bearer <token>` on protected requests. Reloading the page or signing out clears the browser's copy. Any issued copy can be used until it expires. The user signs in again after a reload or expiry.
 
+## Remaining login security risks
+
+- **Token replay.** Anyone holding a stolen access token can use it until it expires, up to 15 minutes by default. FastPay has no per-token revocation. Use HTTPS for login and protected requests, and keep bearer tokens out of logs, URLs, and persistent browser storage.
+- **Credential guessing.** The login endpoint has no application-level rate limiting. Before exposing it publicly, apply login-specific rate limits at the gateway or in the application to reduce brute-force and credential-stuffing attempts.
+- **Signing-key compromise.** Anyone with the HS256 signing key can issue tokens FastPay will accept. Store a separate, randomly generated key for each deployment in a secret manager, restrict access, and rotate it if compromised. Replacing the key invalidates outstanding tokens.
+
 ## Database mapping
 
 | Existing table | Authentication use |

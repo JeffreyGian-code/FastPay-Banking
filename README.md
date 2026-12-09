@@ -74,7 +74,7 @@ src/main/resources/
 
 ### Windows launcher
 
-Run `.\run_application.bat` to start Docker Desktop if needed, start MySQL with Compose, and launch Spring Boot. The launcher creates `.env` with local MySQL passwords if the file is missing. It opens the developer console in your default browser once FastPay is healthy.
+Run `.\run_application.bat` to start Docker Desktop if needed, start MySQL with Compose, and launch Spring Boot. The launcher creates `.env` with local MySQL passwords if the file is missing and generates a local JWT signing key when needed. It opens the developer console in your default browser once FastPay is healthy.
 
 Press Ctrl+C in the launcher terminal to stop the backend. MySQL keeps running in Docker.
 
@@ -87,6 +87,8 @@ Copy-Item .env.example .env
 ```
 
 Docker Compose and Spring Boot both read `.env`. Use one unquoted `KEY=value` pair per line and put comments on separate lines. Shell environment variables take precedence. Commit `.env.example` with disposable defaults only. Git ignores your local `.env`.
+
+For manual setup, set `FASTPAY_JWT_SIGNING_KEY` to at least 32 cryptographically random bytes encoded as Base64. For example, generate a local value with `openssl rand -base64 32`. Use a secret manager to supply a separate key in each deployed environment. Spring Boot requires a valid key at startup. Set `FASTPAY_JWT_ISSUER`, `FASTPAY_JWT_AUDIENCE`, and `FASTPAY_JWT_LIFETIME` to override the defaults of `https://fastpay.local`, `fastpay-api`, and `15m`.
 
 ### 2. Start MySQL
 
@@ -108,7 +110,9 @@ Compose publishes MySQL on `127.0.0.1:3307`. To use a different host port, set `
 
 On macOS or Linux, run `./mvnw spring-boot:run`. Check `http://localhost:8080/actuator/health` for `{"status":"UP"}`.
 
-Open the [developer console](http://localhost:8080/dev/index.html) to send registration and login requests and inspect their HTTP status and response body. Registration saves a user in MySQL with a normalized email and BCrypt password hash, then returns `201 Created` with `registration completed`. An existing email returns `409 Conflict` with `account already registered`. Invalid input returns `400 Bad Request` with validation feedback. Bank account creation is planned, and login still returns `501 Not Implemented` for valid requests.
+Open the [developer console](http://localhost:8080/dev/index.html) to send registration and login requests and inspect their HTTP status and response body. Registration saves a user in MySQL with a normalized email and BCrypt password hash, then returns `201 Created` with `registration completed`. An existing email returns `409 Conflict` with `account already registered`. Invalid registration input returns `400 Bad Request` with validation feedback. Bank account creation is planned.
+
+`POST /fastpay/auth/login` accepts JSON with `email` and `password` and returns `200 OK` with `accessToken`, `tokenType` (`Bearer`), and `expiresInSeconds`. The console redacts the access token. API clients send it in `Authorization: Bearer <token>` on protected requests.
 
 ### 4. Run the tests
 

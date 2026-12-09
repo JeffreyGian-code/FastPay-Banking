@@ -1,7 +1,5 @@
 package com.banking.fastpay.auth;
 
-import com.banking.fastpay.auth.dto.LoginRequest;
-import com.banking.fastpay.auth.dto.LoginResponse;
 import com.banking.fastpay.auth.dto.RegisterRequest;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validator;
@@ -48,15 +46,8 @@ class AuthService {
 		return RegistrationResult.COMPLETED;
 	}
 
-	LoginResponse login(LoginRequest request) {
-		throw new NotImplementedException();
-	}
-
 	enum RegistrationResult {
 		ALREADY_REGISTERED,
 		COMPLETED
-	}
-
-	static final class NotImplementedException extends RuntimeException {
 	}
 }
