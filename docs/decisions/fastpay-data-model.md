@@ -1,5 +1,7 @@
 # FastPay v1 data model
 
+This decision describes the original account and transfer schema through customer onboarding. V4 adds audited opening balances, the ledger, idempotency, and a development treasury. [Core banking migration](../core-banking.md#posting-and-persistence)
+
 The core MySQL InnoDB tables cover registration, login, balance lookup, and internal transfer history. `users` holds customer identities and credentials, `accounts` holds current balances, and `transfers` records completed movements. V2 adds customer profiles, consent history, MPIN credentials, and the account creation rate limit. [Customer onboarding decision](fastpay-onboarding.md)
 
 ```mermaid

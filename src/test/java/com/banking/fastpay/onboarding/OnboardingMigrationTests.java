@@ -66,8 +66,9 @@ class OnboardingMigrationTests {
 			var transfers = jdbc.queryForList("SELECT * FROM transfers");
 			var credentials = jdbc.queryForList("SELECT * FROM account_credentials");
 
-			assertThat(flyway.migrate().migrationsExecuted).isOne();
-			assertThat(flyway.migrate().migrationsExecuted).isZero();
+			var versionThree = Flyway.configure().dataSource(source).target("3").load();
+			assertThat(versionThree.migrate().migrationsExecuted).isOne();
+			assertThat(versionThree.migrate().migrationsExecuted).isZero();
 			var migratedAccounts = jdbc.queryForList("SELECT * FROM accounts ORDER BY id");
 			assertThat(migratedAccounts).hasSize(2).extracting(row -> (String) row.get("account_number"))
 					.doesNotHaveDuplicates().allSatisfy(number -> assertThat(number).matches(FORMAT));
@@ -90,6 +91,16 @@ class OnboardingMigrationTests {
 			assertThatThrownBy(() -> jdbc.update("UPDATE account_credentials SET account_id=? WHERE account_id=?",
 					otherId + 100L, ownedId))
 					.isInstanceOf(DataIntegrityViolationException.class);
+
+			assertThat(flyway.migrate().migrationsExecuted).isOne();
+			assertThat(flyway.migrate().migrationsExecuted).isZero();
+			assertThat(jdbc.queryForMap("SELECT balance, opening_balance FROM accounts WHERE id=?", ownedId))
+					.containsEntry("balance", new BigDecimal("12.34")).containsEntry("opening_balance", new BigDecimal("14.84"));
+			assertThat(jdbc.queryForMap("SELECT balance, opening_balance FROM accounts WHERE id=?", otherId))
+					.containsEntry("balance", new BigDecimal("56.78")).containsEntry("opening_balance", new BigDecimal("54.28"));
+			assertThat(jdbc.queryForList("SELECT * FROM ledger_entries")).hasSize(2);
+			assertThat(jdbc.queryForMap("SELECT * FROM transfers")).containsAllEntriesOf(transfers.getFirst())
+					.containsEntry("transaction_type", "TRANSFER").containsEntry("status", "SUCCESS");
 		}
 	}
 }

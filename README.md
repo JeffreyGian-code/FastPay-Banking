@@ -2,7 +2,7 @@
 
 A full-stack banking application built with Spring Boot and React. Version 1 covers the essentials: users can register, log in, check their balance and transfer money. Later versions will harden the application for production (see [Roadmap](#roadmap)).
 
-> **Status:** The developer console supports registration, login, customer onboarding, and an active account dashboard. Transfers and the React app are planned.
+> **Status:** The developer console supports registration, login, customer onboarding, and an active account dashboard. The backend also supports balance lookup, internal transfers, transaction history, and development funding. The React app is planned. [Core banking API and local funding](docs/core-banking.md)
 
 ---
 
@@ -99,7 +99,7 @@ From the repository root, with Docker running:
 docker compose up -d --wait mysql
 ```
 
-On first startup, Compose initializes `FastPayDB` and creates the `FastPayAdmin` user with the settings in `.env`. MySQL stores its data in a named volume. Flyway applies the versioned migrations on startup. Review the [V2 upgrade instructions](docs/decisions/fastpay-onboarding.md#database-upgrade) before starting against an existing database. Hibernate checks the schema against mapped Java entities. Spring AI models are disabled, so startup requires no OpenAI API key.
+On first startup, Compose initializes `FastPayDB` and creates the `FastPayAdmin` user with the settings in `.env`. MySQL stores its data in a named volume. Flyway applies the versioned migrations on startup. Review the upgrade instructions before starting against an existing database. Hibernate checks the schema against mapped Java entities. Spring AI models are disabled, so startup requires no OpenAI API key. [V2 and V3 onboarding migrations](docs/decisions/fastpay-onboarding.md#database-upgrade) [V4 banking migration](docs/core-banking.md#posting-and-persistence)
 
 Compose publishes MySQL on `127.0.0.1:3307`. To use a different host port, set `MYSQL_PORT` in `.env` before starting Compose and the backend. MySQL applies database and user settings when it first initializes the volume.
 

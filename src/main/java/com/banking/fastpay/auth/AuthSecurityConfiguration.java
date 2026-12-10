@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.security.autoconfigure.actuate.web.servlet.EndpointRequest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -47,7 +48,8 @@ class AuthSecurityConfiguration {
 			"/dev/index.html", "/dev/developer.css", "/dev/developer.js"
 	};
 	private static final String[] PROTECTED_READS = {
-			"/fastpay/users/me", "/fastpay/accounts/me", "/fastpay/onboarding/reference", "/fastpay/locations/postal-codes"
+			"/fastpay/users/me", "/fastpay/accounts/me", "/fastpay/onboarding/reference", "/fastpay/locations/postal-codes",
+			"/fastpay/accounts/me/balance", "/fastpay/transactions"
 	};
 
 	@Bean
@@ -71,6 +73,7 @@ class AuthSecurityConfiguration {
 	}
 
 	@Bean
+	@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 	SecurityFilterChain securityFilterChain(HttpSecurity http, UserRepository users, LoginRateLimit rateLimit,
 			JsonMapper json, HandlerMappingIntrospector mvc,
 			@Value("${fastpay.api.max-request-body-bytes}") int maxBodyBytes) throws Exception {
@@ -79,6 +82,7 @@ class AuthSecurityConfiguration {
 		var login = PathPatternRequestMatcher.pathPattern(HttpMethod.POST,
 				AuthController.BASE_PATH + AuthController.LOGIN_PATH);
 		var accounts = PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/fastpay/accounts");
+		var transfers = PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/fastpay/transfers");
 		var bearerTokens = new DefaultBearerTokenResolver();
 		var jwtAuthentication = new JwtAuthenticationConverter();
 		jwtAuthentication.setJwtPrincipalConverter(jwt -> {
@@ -107,7 +111,8 @@ class AuthSecurityConfiguration {
 				.csrf(AbstractHttpConfigurer::disable)
 				.sessionManagement(sessions -> sessions.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 				.exceptionHandling(exceptions -> exceptions.authenticationEntryPoint(unauthorized).accessDeniedHandler(forbidden))
-				.addFilterAfter(new ApiPostFilter(login, register, accounts, rateLimit, json, maxBodyBytes), AuthorizationFilter.class)
+				.addFilterAfter(new ApiPostFilter(login, rateLimit, json, maxBodyBytes, register, accounts, transfers),
+						AuthorizationFilter.class)
 				.authorizeHttpRequests(requests -> requests
 						.requestMatchers(new AndRequestMatcher(new DispatcherTypeRequestMatcher(DispatcherType.ERROR),
 								PathPatternRequestMatcher.pathPattern("/error"))).permitAll()
@@ -117,7 +122,7 @@ class AuthSecurityConfiguration {
 						.requestMatchers(EndpointRequest.to("health")).permitAll()
 						.requestMatchers(HttpMethod.GET, PROTECTED_READS).authenticated()
 						.requestMatchers(HttpMethod.HEAD, PROTECTED_READS).authenticated()
-						.requestMatchers(accounts).authenticated()
+						.requestMatchers(accounts, transfers).authenticated()
 						.anyRequest().denyAll())
 				.oauth2ResourceServer(oauth -> oauth
 						.bearerTokenResolver(request -> register.matches(request) || login.matches(request)

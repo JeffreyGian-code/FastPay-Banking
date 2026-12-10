@@ -6,14 +6,14 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class AccountRepository {
+public class AccountRepository {
 	private final JdbcClient jdbc;
 
 	AccountRepository(JdbcClient jdbc) {
 		this.jdbc = jdbc;
 	}
 
-	Optional<Account> findByUser(long userId) {
+	public Optional<Account> findByUser(long userId) {
 		return jdbc.sql("""
 				SELECT id, account_number, account_type, currency, status, balance
 				FROM accounts WHERE user_id = ?
@@ -22,10 +22,10 @@ class AccountRepository {
 				row.getString("status"), row.getBigDecimal("balance")))).optional();
 	}
 
-	record Account(long id, AccountDetails details) {
+	public record Account(long id, AccountDetails details) {
 	}
 
-	record AccountDetails(String accountNumber, String accountType, String currency,
+	public record AccountDetails(String accountNumber, String accountType, String currency,
 			String status, BigDecimal balance) {
 	}
 }
