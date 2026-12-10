@@ -1,5 +1,6 @@
 package com.banking.fastpay.onboarding;
 
+import com.banking.fastpay.api.ApiException;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -61,7 +62,7 @@ class PostalDirectory {
 	List<Locality> lookup(String countryCode, String stateCode, String postalCode) {
 		if (!COUNTRY.equals(countryCode) || stateCode == null || !statesByCode.containsKey(stateCode)
 				|| !validPin(postalCode)) {
-			throw OnboardingProblem.invalid("Choose India, a supported state and a valid six-digit postal PIN.");
+			throw ApiException.invalid("Choose India, a supported state and a valid six-digit postal PIN.");
 		}
 		return localitiesByPin.getOrDefault(postalCode, List.of()).stream()
 				.filter(locality -> locality.stateCode().equals(stateCode)).toList();

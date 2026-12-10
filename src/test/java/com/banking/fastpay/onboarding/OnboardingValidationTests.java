@@ -1,5 +1,6 @@
 package com.banking.fastpay.onboarding;
 
+import com.banking.fastpay.api.ApiException;
 import java.time.LocalDate;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -65,7 +66,7 @@ class OnboardingValidationTests {
 		var validator = validation();
 		var request = OnboardingRequest.fromJson(validPayload().put(field, value));
 		assertThatThrownBy(() -> validator.validate(request, TODAY))
-				.isInstanceOfSatisfying(OnboardingProblem.class, problem -> assertThat(problem.status).isEqualTo(status));
+				.isInstanceOfSatisfying(ApiException.class, problem -> assertThat(problem.status()).isEqualTo(status));
 	}
 
 	static Stream<Arguments> invalidFields() {
@@ -96,8 +97,8 @@ class OnboardingValidationTests {
 		var json = validPayload();
 		json.remove("privacyAcknowledged");
 		assertThatThrownBy(() -> validator.validate(OnboardingRequest.fromJson(json), TODAY))
-				.isInstanceOfSatisfying(OnboardingProblem.class, problem ->
-						assertThat(problem.status).isEqualTo(HttpStatus.BAD_REQUEST));
+				.isInstanceOfSatisfying(ApiException.class, problem ->
+						assertThat(problem.status()).isEqualTo(HttpStatus.BAD_REQUEST));
 	}
 
 	@ParameterizedTest
@@ -113,8 +114,8 @@ class OnboardingValidationTests {
 		var validator = validation();
 		var request = OnboardingRequest.fromJson(validPayload().put("dateOfBirth", "2008-02-29"));
 		assertThatThrownBy(() -> validator.validate(request, LocalDate.of(2026, 2, 28)))
-				.isInstanceOfSatisfying(OnboardingProblem.class, problem ->
-						assertThat(problem.status).isEqualTo(HttpStatus.FORBIDDEN));
+				.isInstanceOfSatisfying(ApiException.class, problem ->
+						assertThat(problem.status()).isEqualTo(HttpStatus.FORBIDDEN));
 		assertThat(validator.validate(request, LocalDate.of(2026, 3, 1)).dateOfBirth())
 				.isEqualTo(LocalDate.of(2008, 2, 29));
 	}

@@ -1,8 +1,8 @@
 package com.banking.fastpay.onboarding;
 
+import com.banking.fastpay.api.ApiException;
 import java.time.Clock;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -39,7 +39,7 @@ class OnboardingRateLimit {
 		var window = jdbc.sql("SELECT window_start, attempts FROM onboarding_rate_limits WHERE user_id = ?")
 				.param(userId).query((row, index) -> new Window(row.getLong(1), row.getInt(2))).single();
 		if (window.attempts() > maxAttempts) {
-			throw new OnboardingProblem(HttpStatus.TOO_MANY_REQUESTS, "Too many account creation attempts.",
+			throw ApiException.rateLimited("Too many account creation attempts.",
 					window.start() + windowSeconds - now);
 		}
 	}

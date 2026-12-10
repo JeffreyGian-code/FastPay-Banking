@@ -3,10 +3,12 @@ package com.banking.fastpay.auth;
 import com.banking.fastpay.MySqlTestConfiguration;
 import com.banking.fastpay.auth.dto.RegisterRequest;
 import jakarta.validation.ConstraintViolationException;
+import java.io.ByteArrayInputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -36,9 +38,9 @@ import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.assertj.core.groups.Tuple.tuple;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -120,8 +122,8 @@ class AuthControllerTests {
 		var exactDuplicate = register(email, "Efgh34");
 		var normalizedDuplicate = register(" " + email.toUpperCase(Locale.ROOT) + " ", "Ijkl56");
 
-		assertResponse(exactDuplicate, 409, DUPLICATE);
-		assertResponse(normalizedDuplicate, 409, DUPLICATE);
+		assertSafeError(exactDuplicate, 409, "ALREADY_REGISTERED", DUPLICATE);
+		assertSafeError(normalizedDuplicate, 409, "ALREADY_REGISTERED", DUPLICATE);
 		assertThat(usersWithEmail(email)).isEqualTo(1);
 		assertThat(storedUser(email)).isEqualTo(original);
 	}
@@ -135,9 +137,10 @@ class AuthControllerTests {
 		var second = CLIENT.sendAsync(request, HttpResponse.BodyHandlers.ofString());
 		CompletableFuture.allOf(first, second).get(20, TimeUnit.SECONDS);
 
-		assertThat(Stream.of(first.join(), second.join()))
-				.extracting(HttpResponse::statusCode, HttpResponse::body)
-				.containsExactlyInAnyOrder(tuple(201, SUCCESS), tuple(409, DUPLICATE));
+		assertThat(Stream.of(first.join(), second.join())).extracting(HttpResponse::statusCode)
+				.containsExactlyInAnyOrder(201, 409);
+		var conflict = first.join().statusCode() == 409 ? first.join() : second.join();
+		assertSafeError(conflict, 409, "ALREADY_REGISTERED", DUPLICATE);
 		assertThat(usersWithEmail(email)).isEqualTo(1);
 	}
 
@@ -148,7 +151,8 @@ class AuthControllerTests {
 		long before = userCount();
 
 		var response = mvc.perform(post(REGISTER).contentType(MediaType.APPLICATION_JSON).content(json))
-				.andExpect(status().isBadRequest()).andReturn().getResponse();
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+				.andReturn().getResponse();
 
 		assertThat(response.getContentAsString()).contains(expectedMessage)
 				.doesNotContain(PASSWORD, "Different123", "RegisterRequest", "password_hash");
@@ -168,6 +172,8 @@ class AuthControllerTests {
 				Arguments.of(JSON.createObjectNode().put("email", newEmail()).put("password", PASSWORD).toString(),
 						"Confirm password is required."),
 				Arguments.of(registrationJson(newEmail(), null, PASSWORD), "Password is required."),
+				Arguments.of(JSON.createObjectNode().put("email", newEmail()).put("password", PASSWORD)
+						.put("confirmPassword", 123456).toString(), "Confirm password is required."),
 				Arguments.of(registrationJson(null, PASSWORD, PASSWORD), "Email is required."),
 				Arguments.of(registrationJson(newEmail(), "Abcd" + "\u00e9".repeat(35), "Abcd" + "\u00e9".repeat(35)),
 						"Password must be at most 72 bytes in UTF-8."));
@@ -196,7 +202,30 @@ class AuthControllerTests {
 
 		var response = sendRegistration(malformed);
 
-		assertSafeError(response, 400, "Bad Request");
+		assertSafeError(response, 400, "INVALID_INPUT", "Invalid request details.");
+		assertThat(userCount()).isEqualTo(before);
+	}
+
+	@Test
+	void rejectsOversizedDeclaredAndChunkedRegistrationBodiesWithoutCreatingUsers() throws Exception {
+		long before = userCount();
+		String body = registrationJson(newEmail(), PASSWORD, PASSWORD) + " ".repeat(16384);
+		assertSafeError(sendRegistration(body), 413, "REQUEST_TOO_LARGE", "The request body is too large.");
+		var chunked = registrationRequest(HttpRequest.BodyPublishers.ofInputStream(
+				() -> new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8))));
+		var response = CLIENT.send(chunked, HttpResponse.BodyHandlers.ofString());
+		assertSafeError(response, 413, "REQUEST_TOO_LARGE", "The request body is too large.");
+		assertThat(userCount()).isEqualTo(before);
+	}
+
+	@Test
+	void rejectsDuplicateKeysAndTrailingJsonWithoutCreatingUsers() throws Exception {
+		long before = userCount();
+		String body = registrationJson(newEmail(), PASSWORD, PASSWORD);
+		String duplicateEmail = "{\"email\":\"hidden@example.com\"," + body.substring(1);
+		for (String malformed : new String[] {body + " {}", duplicateEmail}) {
+			assertSafeError(sendRegistration(malformed), 400, "INVALID_INPUT", "Invalid request details.");
+		}
 		assertThat(userCount()).isEqualTo(before);
 	}
 
@@ -210,7 +239,7 @@ class AuthControllerTests {
 		try {
 			var response = register(email, PASSWORD);
 
-			assertSafeError(response, 500, "Internal Server Error");
+			assertSafeError(response, 500, "INTERNAL_ERROR", "The request could not be completed.");
 			assertThat(usersWithEmail(email)).isZero();
 			assertThat(userCount()).isEqualTo(before);
 		} finally {
@@ -236,15 +265,14 @@ class AuthControllerTests {
 		assertThat(response.body()).isEqualTo(body);
 	}
 
-	private void assertSafeError(HttpResponse<String> response, int statusCode, String message) {
+	private void assertSafeError(HttpResponse<String> response, int statusCode, String code, String message) {
 		assertThat(response.statusCode()).isEqualTo(statusCode);
+		assertThat(response.headers().firstValue("Content-Type").orElseThrow()).startsWith("application/json");
 		var json = JSON.readTree(response.body());
-		assertThat(json.path("status").asInt()).isEqualTo(statusCode);
-		assertThat(json.path("error").asText()).isEqualTo(message);
-		assertThat(json.path("path").asText()).isEqualTo(REGISTER);
-		assertThat(json.has("message")).isFalse();
-		assertThat(json.has("exception")).isFalse();
-		assertThat(json.has("trace")).isFalse();
+		assertThat(json.size()).isEqualTo(3);
+		assertThat(json.path("code").stringValue()).isEqualTo(code);
+		assertThat(json.path("message").stringValue()).isEqualTo(message);
+		assertThat(response.headers().firstValue("X-Request-Id")).hasValue(json.path("requestId").stringValue());
 		assertThat(response.body()).doesNotContain(PASSWORD, "chk_test_registration_failure", "password_hash");
 	}
 
@@ -257,11 +285,15 @@ class AuthControllerTests {
 	}
 
 	private HttpRequest registrationRequest(String json) {
+		return registrationRequest(HttpRequest.BodyPublishers.ofString(json));
+	}
+
+	private HttpRequest registrationRequest(HttpRequest.BodyPublisher body) {
 		return HttpRequest.newBuilder(URI.create("http://localhost:" + port + REGISTER))
 				.header("Accept", "application/json, text/plain")
 				.header("Content-Type", "application/json")
 				.timeout(Duration.ofSeconds(15))
-				.POST(HttpRequest.BodyPublishers.ofString(json))
+				.POST(body)
 				.build();
 	}
 

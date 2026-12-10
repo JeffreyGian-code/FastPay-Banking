@@ -1,5 +1,6 @@
 package com.banking.fastpay.onboarding;
 
+import com.banking.fastpay.api.ApiException;
 import com.banking.fastpay.auth.AuthenticatedUser;
 import com.banking.fastpay.onboarding.AccountRepository.AccountDetails;
 import org.springframework.http.HttpStatus;
@@ -22,7 +23,7 @@ class AccountAccess {
 	AccountDetails requireActiveAccount() {
 		return accounts.findByUser(AuthenticatedUser.current().userId()).map(AccountRepository.Account::details)
 				.filter(account -> "ACTIVE".equals(account.status()))
-				.orElseThrow(() -> new OnboardingProblem(HttpStatus.FORBIDDEN, "An active account is required."));
+				.orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "ACTIVE_ACCOUNT_REQUIRED", "An active account is required."));
 	}
 
 	record AccountStatus(boolean accountExists, String onboardingStatus, String accountStatus) {
