@@ -65,7 +65,7 @@ The login handler accepts JSON with `email` and `password`.
 
 The JWT uses `sub` for the stable `users.id`, `iss` for the FastPay issuer, `aud` for the FastPay API, and `iat` and `exp` for issue and expiry times. FastPay keeps the signing key outside the repository. Spring Security validates the signature, expected issuer and audience, and expiry. JWT authentication then parses the subject as a positive Java `long` and verifies that the user exists in MySQL. The resulting `AuthenticatedUser` principal carries the verified ID in the stateless security context. Account and onboarding services use that ID to scope their MySQL queries and writes. [Spring Security JWT reference](https://docs.spring.io/spring-security/reference/servlet/oauth2/resource-server/jwt.html)
 
-The filter chain explicitly allows registration, login, health, and the three developer console assets. It requires a bearer token for the listed onboarding and account routes and denies unclassified routes, even for authenticated users. CORS preflight uses the configured Spring MVC CORS policy. Spring Boot can render errors through an internal error dispatch to `/error`.
+The filter chain explicitly allows registration, login, health, and the three developer console assets. It requires a bearer token for the listed onboarding, account, and banking routes and denies unclassified routes, even for authenticated users. CORS preflight uses the configured Spring MVC CORS policy. Spring Boot can render errors through an internal error dispatch to `/error`. [Core banking routes](../core-banking.md#api)
 
 Protected authentication failures, including deleted users, return `401 AUTHENTICATION_REQUIRED` with `WWW-Authenticate: Bearer`. An authenticated caller receives `403 ACCESS_DENIED` on unclassified routes. The user model has no disabled-user flag. The account's `ACTIVE`, `FROZEN`, and `CLOSED` statuses continue to govern account access.
 
@@ -81,7 +81,7 @@ FastPay counts login POSTs before reading their JSON, including successful login
 | `fastpay.login.rate-limit.ip-attempts` | `FASTPAY_LOGIN_IP_ATTEMPTS` | `30` |
 | `fastpay.login.rate-limit.window` | `FASTPAY_LOGIN_RATE_LIMIT_WINDOW` | `60s` rolling window |
 | `fastpay.login.rate-limit.max-keys` | `FASTPAY_LOGIN_RATE_LIMIT_MAX_KEYS` | `10000` keys per limiter |
-| `fastpay.api.max-request-body-bytes` | `FASTPAY_API_MAX_REQUEST_BODY_BYTES` | `16384` for registration, login, and account creation |
+| `fastpay.api.max-request-body-bytes` | `FASTPAY_API_MAX_REQUEST_BODY_BYTES` | `16384` for registration, login, account creation, and transfers |
 
 The in-memory counters reset on process restart and each replica tracks its own limits. During saturation, FastPay rejects unfamiliar keys until capacity becomes available, preserving existing limits. Clients behind a shared NAT or reverse proxy can share the IP budget. Apply ingress throttling for deployments that need a shared budget or use a proxy as the application peer.
 
