@@ -13,8 +13,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -28,10 +30,13 @@ import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.web.servlet.config.annotation.CorsRegistry;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -40,11 +45,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
 		properties = "management.endpoints.web.exposure.include=health,info")
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
-@Import(MySqlTestConfiguration.class)
+@Import({MySqlTestConfiguration.class, LoginIntegrationTests.CorsConfiguration.class})
 class LoginIntegrationTests {
 	private static final String LOGIN = "/fastpay/auth/login";
 	private static final String REGISTER = "/fastpay/auth/register";
-	private static final String PROTECTED = "/actuator/info";
+	private static final String PROTECTED = "/fastpay/users/me";
+	private static final String ORIGIN = "https://frontend.example";
 	private static final String PASSWORD = " Abcd12 ";
 	private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -94,8 +100,43 @@ class LoginIntegrationTests {
 		assertThat(response.getContentAsString()).doesNotContain(PASSWORD, email, user.get("password_hash").toString());
 
 		mvc.perform(get(PROTECTED).header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
-				.andExpect(status().isOk()).andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+				.andExpect(status().isOk()).andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE))
+				.andExpect(jsonPath("$.onboardingStatus").value("REQUIRED"));
 		mvc.perform(get(PROTECTED)).andExpect(status().isUnauthorized());
+	}
+
+	@Test
+	void deniesUnclassifiedEndpointsEvenWhenTheCallerIsAuthenticated() throws Exception {
+		String email = register();
+		var login = login(email, PASSWORD).andExpect(status().isOk()).andReturn().getResponse();
+		String bearer = "Bearer " + JSON.readTree(login.getContentAsString()).path("accessToken").stringValue();
+
+		mvc.perform(get("/actuator/health")).andExpect(status().isOk());
+		mvc.perform(get("/dev/index.html")).andExpect(status().isOk());
+		mvc.perform(get("/actuator/info")).andExpect(status().isUnauthorized());
+		mvc.perform(get("/actuator/info").header(HttpHeaders.AUTHORIZATION, bearer))
+				.andExpect(status().isForbidden());
+		mvc.perform(get(LOGIN).header(HttpHeaders.AUTHORIZATION, bearer)).andExpect(status().isForbidden());
+		mvc.perform(get("/error").header(HttpHeaders.AUTHORIZATION, bearer)).andExpect(status().isForbidden());
+	}
+
+	@Test
+	void permitsConfiguredPreflightWithoutAuthenticatingTheActualRequest() throws Exception {
+		mvc.perform(options("/fastpay/accounts").header(HttpHeaders.ORIGIN, ORIGIN)
+				.header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST")
+				.header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "authorization,content-type"))
+				.andExpect(status().isOk())
+				.andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, ORIGIN));
+		mvc.perform(options("/fastpay/accounts").header(HttpHeaders.ORIGIN, "https://other.example")
+				.header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST")).andExpect(status().isForbidden());
+		mvc.perform(options("/actuator/info").header(HttpHeaders.ORIGIN, ORIGIN)
+				.header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "GET"))
+				.andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN))
+				.andExpect(result -> assertThat(result.getHandler()).isNull());
+		mvc.perform(options("/fastpay/accounts")).andExpect(status().isUnauthorized());
+		mvc.perform(post("/fastpay/accounts").header(HttpHeaders.ORIGIN, ORIGIN)
+				.contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isUnauthorized())
+				.andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, ORIGIN));
 	}
 
 	@Test
@@ -135,6 +176,7 @@ class LoginIntegrationTests {
 	void rejectsMalformedTamperedExpiredWronglySignedAndMisdirectedTokens() throws Exception {
 		String email = register();
 		var response = login(email, PASSWORD).andExpect(status().isOk()).andReturn().getResponse();
+		String userId = jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email).toString();
 		String token = JSON.readTree(response.getContentAsString()).path("accessToken").stringValue();
 		int signatureStart = token.lastIndexOf('.') + 1;
 		char altered = token.charAt(signatureStart) == 'A' ? 'B' : 'A';
@@ -144,17 +186,22 @@ class LoginIntegrationTests {
 
 		Instant now = Instant.now();
 		assertTokenRejected(sign(encoder, claims(properties.issuer(), properties.audience(), now.minusSeconds(60))
-				.expiresAt(now.minusSeconds(1))));
-		assertTokenRejected(sign(encoder, claims("https://wrong.example", properties.audience(), now)));
-		assertTokenRejected(sign(encoder, claims(properties.issuer(), "other-api", now)));
-		assertTokenRejected(sign(encoder, claims(properties.issuer(), properties.audience(), now).claim("sub", "bad")));
-		assertTokenRejected(sign(encoder, JwtClaimsSet.builder().subject("42").issuer(properties.issuer())
+				.subject(userId).expiresAt(now.minusSeconds(1))));
+		assertTokenRejected(sign(encoder, claims("https://wrong.example", properties.audience(), now).subject(userId)));
+		assertTokenRejected(sign(encoder, claims(properties.issuer(), "other-api", now).subject(userId)));
+		assertTokenRejected(sign(encoder, JwtClaimsSet.builder().subject(userId).issuer(properties.issuer())
 				.audience(List.of(properties.audience())).issuedAt(now)));
 
 		byte[] otherKey = new byte[32];
 		new SecureRandom().nextBytes(otherKey);
 		var wrongEncoder = NimbusJwtEncoder.withSecretKey(new SecretKeySpec(otherKey, "HmacSHA256")).build();
-		assertTokenRejected(sign(wrongEncoder, claims(properties.issuer(), properties.audience(), now)));
+		assertTokenRejected(sign(wrongEncoder, claims(properties.issuer(), properties.audience(), now).subject(userId)));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"bad", "-1", "0", "9223372036854775808"})
+	void rejectsInvalidSubjects(String subject) throws Exception {
+		assertTokenRejected(sign(encoder, claims(properties.issuer(), properties.audience(), Instant.now()).subject(subject)));
 	}
 
 	@Test
@@ -201,7 +248,8 @@ class LoginIntegrationTests {
 	private void assertTokenRejected(String token) throws Exception {
 		mvc.perform(get(PROTECTED).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
 				.andExpect(status().isUnauthorized())
-				.andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"));
+				.andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"))
+				.andExpect(result -> assertThat(result.getHandler()).isNull());
 	}
 
 	private static JwtClaimsSet.Builder claims(String issuer, String audience, Instant issuedAt) {
@@ -212,5 +260,19 @@ class LoginIntegrationTests {
 	private static String sign(JwtEncoder encoder, JwtClaimsSet.Builder claims) {
 		var headers = JwsHeader.with(MacAlgorithm.HS256).build();
 		return encoder.encode(JwtEncoderParameters.from(headers, claims.build())).getTokenValue();
+	}
+
+	@TestConfiguration(proxyBeanMethods = false)
+	static class CorsConfiguration {
+		@Bean
+		WebMvcConfigurer testCors() {
+			return new WebMvcConfigurer() {
+				@Override
+				public void addCorsMappings(CorsRegistry registry) {
+					registry.addMapping("/fastpay/accounts").allowedOrigins(ORIGIN).allowedMethods("POST")
+							.allowedHeaders("Authorization", "Content-Type");
+				}
+			};
+		}
 	}
 }

@@ -24,6 +24,7 @@ public class MySqlTestConfiguration {
 	@Bean
 	@ServiceConnection
 	MySQLContainer mysql() {
-		return new MySQLContainer("mysql:8.4").withDatabaseName("fastpay_test");
+		return new MySQLContainer("mysql:8.4").withDatabaseName("fastpay_test")
+				.withCommand("--log-bin-trust-function-creators=1");
 	}
 }

@@ -3,6 +3,7 @@ name: fastpay
 services:
   mysql:
     image: mysql:8.4
+    command: ["--log-bin-trust-function-creators=1"]
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-local-root-password}
       MYSQL_DATABASE: ${MYSQL_DATABASE:-FastPayDB}

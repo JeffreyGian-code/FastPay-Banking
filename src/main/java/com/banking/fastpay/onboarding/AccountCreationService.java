@@ -1,37 +1,44 @@
 package com.banking.fastpay.onboarding;
 
+import com.banking.fastpay.auth.AuthenticatedUser;
 import com.banking.fastpay.onboarding.AccountRepository.AccountDetails;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
-import java.util.UUID;
+import java.util.Objects;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 class AccountCreationService {
+	private static final int MAX_NUMBER_ATTEMPTS = 5;
 	private final AccountRepository accounts;
 	private final JdbcClient jdbc;
 	private final OnboardingValidation validation;
 	private final MpinHasher mpinHasher;
 	private final Clock clock;
+	private final AccountNumberGenerator accountNumbers;
+	private final TransactionTemplate creationTransaction;
 
 	AccountCreationService(AccountRepository accounts, JdbcClient jdbc, OnboardingValidation validation,
-			MpinHasher mpinHasher, Clock clock) {
+			MpinHasher mpinHasher, Clock clock, AccountNumberGenerator accountNumbers,
+			PlatformTransactionManager transactionManager) {
 		this.accounts = accounts;
 		this.jdbc = jdbc;
 		this.validation = validation;
 		this.mpinHasher = mpinHasher;
 		this.clock = clock;
+		this.accountNumbers = accountNumbers;
+		this.creationTransaction = new TransactionTemplate(transactionManager);
+		this.creationTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
 	}
 
-	@Transactional
-	public AccountDetails create(long userId, OnboardingRequest request) {
-		if (!accounts.hasUser(userId)) {
-			throw OnboardingProblem.unauthenticated();
-		}
+	public AccountDetails create(OnboardingRequest request) {
+		long userId = AuthenticatedUser.current().userId();
 		if (accounts.findByUser(userId).isPresent()) {
 			throw OnboardingProblem.existingAccount();
 		}
@@ -41,7 +48,22 @@ class AccountCreationService {
 		String mpinHash = mpinHasher.hash(request.mpin());
 		var recordedAt = LocalDateTime.ofInstant(now, ZoneOffset.UTC);
 
-		insertAccount(userId, UUID.randomUUID().toString(), recordedAt);
+		for (int attempt = 1; ; attempt++) {
+			String accountNumber = accountNumbers.generate();
+			try {
+				return Objects.requireNonNull(creationTransaction.execute(transaction ->
+						persist(userId, request, accountNumber, profile, mpinHash, recordedAt)));
+			} catch (DuplicateKeyException exception) {
+				if (attempt == MAX_NUMBER_ATTEMPTS || !isAccountNumberCollision(exception)) {
+					throw exception;
+				}
+			}
+		}
+	}
+
+	private AccountDetails persist(long userId, OnboardingRequest request, String accountNumber,
+			CustomerProfile profile, String mpinHash, LocalDateTime recordedAt) {
+		insertAccount(userId, accountNumber, recordedAt);
 		var account = accounts.findByUser(userId).orElseThrow();
 		insertProfile(userId, profile, recordedAt);
 		insertConsent(userId, "PRIVACY_POLICY", true, recordedAt);
@@ -52,21 +74,28 @@ class AccountCreationService {
 		return account.details();
 	}
 
-	private void insertAccount(long userId, String publicId, LocalDateTime createdAt) {
+	private void insertAccount(long userId, String accountNumber, LocalDateTime createdAt) {
 		try {
 			jdbc.sql("""
-					INSERT INTO accounts (user_id, public_id, kind, account_type, status, currency, balance, created_at)
+					INSERT INTO accounts (user_id, account_number, kind, account_type, status, currency, balance, created_at)
 					VALUES (?, ?, 'CUSTOMER', 'SAVINGS', 'ACTIVE', 'INR', 0.00, ?)
-					""").params(userId, publicId, createdAt).update();
+					""").params(userId, accountNumber, createdAt).update();
 		} catch (DuplicateKeyException exception) {
-			// This insert can also fail on the public identifier constraint.
-			String message = exception.getMostSpecificCause().getMessage();
-			if (message != null && (message.endsWith(".uq_accounts_user_id'")
-					|| message.endsWith("'uq_accounts_user_id'"))) {
+			if (violatesKey(exception, "uq_accounts_user_id")) {
 				throw OnboardingProblem.existingAccount();
 			}
 			throw exception;
 		}
+	}
+
+	private boolean isAccountNumberCollision(DuplicateKeyException exception) {
+		return violatesKey(exception, "uq_accounts_account_number")
+				|| violatesKey(exception, "uq_issued_account_number");
+	}
+
+	private boolean violatesKey(DuplicateKeyException exception, String key) {
+		String message = exception.getMostSpecificCause().getMessage();
+		return message != null && (message.endsWith("." + key + "'") || message.endsWith("'" + key + "'"));
 	}
 
 	private void insertProfile(long userId, CustomerProfile profile, LocalDateTime createdAt) {

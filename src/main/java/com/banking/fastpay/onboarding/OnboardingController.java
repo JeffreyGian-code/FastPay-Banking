@@ -12,13 +12,10 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -39,33 +36,30 @@ class OnboardingController {
 	}
 
 	@GetMapping("/users/me")
-	ResponseEntity<AccountStatus> userStatus(@AuthenticationPrincipal Jwt jwt) {
-		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(access.status(access.requireUser(jwt)));
+	ResponseEntity<AccountStatus> userStatus() {
+		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(access.status());
 	}
 
 	@GetMapping("/accounts/me")
-	ResponseEntity<AccountDetails> account(@AuthenticationPrincipal Jwt jwt) {
+	ResponseEntity<AccountDetails> account() {
 		return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-				.body(access.requireActiveAccount(access.requireUser(jwt)));
+				.body(access.requireActiveAccount());
 	}
 
 	@PostMapping(path = "/accounts", consumes = MediaType.APPLICATION_JSON_VALUE)
-	ResponseEntity<AccountDetails> create(@RequestAttribute(OnboardingConfiguration.ACCOUNT_OWNER) long userId,
-			@RequestBody OnboardingRequest request) {
+	ResponseEntity<AccountDetails> create(@RequestBody OnboardingRequest request) {
 		return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
-				.body(creation.create(userId, request));
+				.body(creation.create(request));
 	}
 
 	@GetMapping("/onboarding/reference")
-	Reference reference(@AuthenticationPrincipal Jwt jwt) {
-		access.requireUser(jwt);
+	Reference reference() {
 		return new Reference(postalDirectory.states(), PrivacyPolicy.CURRENT, OnboardingConfiguration.BUSINESS_ZONE.getId());
 	}
 
 	@GetMapping("/locations/postal-codes")
-	List<PostalDirectory.Locality> localities(@AuthenticationPrincipal Jwt jwt, @RequestParam String countryCode,
+	List<PostalDirectory.Locality> localities(@RequestParam String countryCode,
 			@RequestParam String stateCode, @RequestParam String postalCode) {
-		access.requireUser(jwt);
 		return postalDirectory.lookup(countryCode, stateCode, postalCode);
 	}
 
@@ -74,9 +68,6 @@ class OnboardingController {
 		var response = ResponseEntity.status(exception.status).cacheControl(CacheControl.noStore());
 		if (exception.retryAfter > 0) {
 			response.header(HttpHeaders.RETRY_AFTER, Long.toString(exception.retryAfter));
-		}
-		if (exception.status == HttpStatus.UNAUTHORIZED) {
-			response.header(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
 		}
 		return response.body(ProblemDetail.forStatusAndDetail(exception.status, exception.getMessage()));
 	}
