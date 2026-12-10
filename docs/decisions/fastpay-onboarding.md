@@ -44,7 +44,7 @@ Send a single JSON object when the two onboarding steps are complete. Populate `
 - MPIN entries must be JSON strings of six ASCII digits and must match. The weak-PIN rule rejects six identical digits and ascending or descending consecutive runs, including runs that wrap between nine and zero.
 - Ownership, public ID, type, status, currency, balance and timestamps come from the server. The request decoder reads only the onboarding fields in the contract.
 
-Validation errors return `400`, an ineligible customer returns `403`, and an existing account or stale privacy version returns `409`. Authentication failures return an empty `401` with a Bearer challenge before onboarding runs. A rate-limited request returns `429` with a `Retry-After` duration in seconds. Controlled onboarding errors use Spring's Problem Detail format. Unexpected application and database failures return a generic `500`. If creation times out or the response is lost, query `GET /fastpay/users/me` before retrying.
+Validation errors return `400 INVALID_INPUT`, an ineligible customer returns `403 AGE_INELIGIBLE`, and an existing account or stale privacy version returns `409` with `ACCOUNT_ALREADY_EXISTS` or `STALE_PRIVACY_POLICY`. Authentication failures return `401 AUTHENTICATION_REQUIRED` with a Bearer challenge before onboarding runs. An oversized body returns `413 REQUEST_TOO_LARGE` before the onboarding service runs. A rate-limited request returns `429 RATE_LIMITED` with a `Retry-After` duration in seconds. Unexpected application and database failures return a generic `500 INTERNAL_ERROR`. If creation times out or the response is lost, query `GET /fastpay/users/me` before retrying. [API error contract](../frontend-integration.md#errors-and-retry-behavior)
 
 ## Database upgrade
 
