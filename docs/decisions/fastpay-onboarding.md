@@ -1,6 +1,6 @@
 # Customer onboarding and savings accounts
 
-Registration creates the login identity. A signed-in customer can open one Indian rupee savings account with a zero balance and an initial status of `ACTIVE`. The API uses the verified JWT subject to find the user and reads account status from MySQL on every status or dashboard request.
+Registration creates the login identity. A signed-in customer can open one Indian rupee savings account with a zero balance and an initial status of `ACTIVE`. Spring Security verifies the user before onboarding runs. The services use the authenticated user's ID for account reads and onboarding writes and read account status from MySQL on every status or dashboard request.
 
 ## API
 
@@ -44,7 +44,7 @@ Send a single JSON object when the two onboarding steps are complete. Populate `
 - MPIN entries must be JSON strings of six ASCII digits and must match. The weak-PIN rule rejects six identical digits and ascending or descending consecutive runs, including runs that wrap between nine and zero.
 - Ownership, public ID, type, status, currency, balance and timestamps come from the server. The request decoder reads only the onboarding fields in the contract.
 
-Validation errors return `400`, an ineligible customer returns `403`, and an existing account or stale privacy version returns `409`. Authentication failures return `401` with a Bearer challenge. A rate-limited request returns `429` with a `Retry-After` duration in seconds. Controlled application errors use Spring's Problem Detail format. Unexpected application and database failures return a generic `500`. If creation times out or the response is lost, query `GET /fastpay/users/me` before retrying.
+Validation errors return `400`, an ineligible customer returns `403`, and an existing account or stale privacy version returns `409`. Authentication failures return an empty `401` with a Bearer challenge before onboarding runs. A rate-limited request returns `429` with a `Retry-After` duration in seconds. Controlled onboarding errors use Spring's Problem Detail format. Unexpected application and database failures return a generic `500`. If creation times out or the response is lost, query `GET /fastpay/users/me` before retrying.
 
 ## Database upgrade
 

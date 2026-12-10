@@ -13,11 +13,6 @@ class AccountRepository {
 		this.jdbc = jdbc;
 	}
 
-	boolean hasUser(long userId) {
-		return jdbc.sql("SELECT EXISTS (SELECT 1 FROM users WHERE id = ?)")
-				.param(userId).query(Boolean.class).single();
-	}
-
 	Optional<Account> findByUser(long userId) {
 		return jdbc.sql("""
 				SELECT id, account_number, account_type, currency, status, balance

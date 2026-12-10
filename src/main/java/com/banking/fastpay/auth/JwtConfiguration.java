@@ -53,9 +53,7 @@ class JwtConfiguration {
 				timestamps,
 				new JwtIssuerValidator(properties.issuer()),
 				new JwtAudienceValidator(properties.audience()),
-				new JwtClaimValidator<Instant>(JwtClaimNames.IAT, Objects::nonNull),
-				new JwtClaimValidator<String>(JwtClaimNames.SUB,
-						subject -> subject != null && subject.matches("[1-9][0-9]{0,18}"))));
+				new JwtClaimValidator<Instant>(JwtClaimNames.IAT, Objects::nonNull)));
 		return decoder;
 	}
 }

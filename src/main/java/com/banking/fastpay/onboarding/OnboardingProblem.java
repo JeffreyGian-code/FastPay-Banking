@@ -23,8 +23,4 @@ final class OnboardingProblem extends RuntimeException {
 	static OnboardingProblem existingAccount() {
 		return new OnboardingProblem(HttpStatus.CONFLICT, "An account already exists.");
 	}
-
-	static OnboardingProblem unauthenticated() {
-		return new OnboardingProblem(HttpStatus.UNAUTHORIZED, "Authentication is required.");
-	}
 }

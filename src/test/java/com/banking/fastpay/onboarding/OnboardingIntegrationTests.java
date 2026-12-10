@@ -36,9 +36,9 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
@@ -59,7 +59,9 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -146,6 +148,13 @@ class OnboardingIntegrationTests {
 				.andExpect(jsonPath("$.accountNumber").value(accountNumber))
 				.andExpect(jsonPath("$.accountPublicId").doesNotExist());
 		read(other, ACCOUNTS + "/me?accountNumber=" + accountNumber).andExpect(status().isForbidden());
+		read(other, USERS_ME + "?userId=" + user.id()).andExpect(status().isOk())
+				.andExpect(jsonPath("$.onboardingStatus").value("REQUIRED"));
+		mvc.perform(patch(ACCOUNTS + "/" + accountNumber).header(HttpHeaders.AUTHORIZATION, other.authorization())
+				.contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"CLOSED\"}"))
+				.andExpect(status().isForbidden());
+		read(user, ACCOUNTS + "/me").andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ACTIVE"));
+		assertRecords(other, 0);
 	}
 
 	@Test
@@ -204,7 +213,8 @@ class OnboardingIntegrationTests {
 				creation.header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
 				statusRequest.header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
 			}
-			mvc.perform(creation).andExpect(status().isUnauthorized());
+			mvc.perform(creation).andExpect(status().isUnauthorized())
+					.andExpect(result -> assertThat(result.getHandler()).isNull());
 			mvc.perform(statusRequest).andExpect(status().isUnauthorized());
 			var accountRequest = get(ACCOUNTS + "/me");
 			if (token != null) {
@@ -213,6 +223,26 @@ class OnboardingIntegrationTests {
 			mvc.perform(accountRequest).andExpect(status().isUnauthorized());
 		}
 		assertRecords(user, 0);
+		assertThat(count("onboarding_rate_limits", user)).isZero();
+		verifyNoInteractions(hasher, numbers);
+	}
+
+	@Test
+	void rejectsDeletedUserTokensBeforeAnyProtectedHandler() throws Exception {
+		var user = registerAndLogIn();
+		read(user, "/fastpay/onboarding/reference").andExpect(status().isOk());
+		jdbc.update("DELETE FROM users WHERE id = ?", user.id());
+		for (String path : List.of(USERS_ME, ACCOUNTS + "/me", "/fastpay/onboarding/reference",
+				"/fastpay/locations/postal-codes")) {
+			read(user, path).andExpect(status().isUnauthorized())
+					.andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"))
+					.andExpect(result -> assertThat(result.getHandler()).isNull());
+		}
+		create(user, validPayload()).andExpect(status().isUnauthorized())
+				.andExpect(result -> assertThat(result.getHandler()).isNull());
+		assertRecords(user, 0);
+		assertThat(count("onboarding_rate_limits", user)).isZero();
+		verifyNoInteractions(hasher, numbers);
 	}
 
 	@Test
@@ -240,17 +270,11 @@ class OnboardingIntegrationTests {
 	}
 
 	@Test
-	void directServiceInvocationEnforcesValidationAndExistingOwnership() throws Exception {
+	void directServiceInvocationRequiresAnAuthenticatedIdentity() throws Exception {
 		var user = registerAndLogIn();
-		var invalid = OnboardingRequest.fromJson(validPayload().put("privacyAcknowledged", false));
-		assertThatThrownBy(() -> service.create(user.id(), invalid))
-				.isInstanceOfSatisfying(OnboardingProblem.class, problem -> assertThat(problem.status).isEqualTo(HttpStatus.BAD_REQUEST));
+		var request = OnboardingRequest.fromJson(validPayload().put("userId", user.id()));
+		assertThatThrownBy(() -> service.create(request)).isInstanceOf(AuthenticationCredentialsNotFoundException.class);
 		assertRecords(user, 0);
-		var valid = OnboardingRequest.fromJson(validPayload());
-		service.create(user.id(), valid);
-		assertThatThrownBy(() -> service.create(user.id(), valid))
-				.isInstanceOfSatisfying(OnboardingProblem.class, problem -> assertThat(problem.status).isEqualTo(HttpStatus.CONFLICT));
-		assertRecords(user, 1);
 	}
 
 	@Test
@@ -264,10 +288,7 @@ class OnboardingIntegrationTests {
 			}
 			return call.callRealMethod();
 		}).when(hasher).hash(MPIN);
-		var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + ACCOUNTS))
-				.timeout(Duration.ofSeconds(20)).header(HttpHeaders.AUTHORIZATION, user.authorization())
-				.header(HttpHeaders.CONTENT_TYPE, "application/json")
-				.POST(HttpRequest.BodyPublishers.ofString(validPayload().toString())).build();
+		var request = creationRequest(user);
 		try (var client = HttpClient.newHttpClient()) {
 			var first = client.sendAsync(request, HttpResponse.BodyHandlers.discarding());
 			var second = client.sendAsync(request, HttpResponse.BodyHandlers.discarding());
@@ -330,12 +351,15 @@ class OnboardingIntegrationTests {
 			assertThat(ready.await(15, TimeUnit.SECONDS)).isTrue();
 			return shared;
 		}).when(numbers).generate();
-		var request = OnboardingRequest.fromJson(validPayload());
-		try (var executor = java.util.concurrent.Executors.newFixedThreadPool(2)) {
-			var one = executor.submit(() -> service.create(first.id(), request));
-			var two = executor.submit(() -> service.create(second.id(), request));
-			assertThat(List.of(one.get(20, TimeUnit.SECONDS).accountNumber(),
-					two.get(20, TimeUnit.SECONDS).accountNumber())).containsExactlyInAnyOrder(shared, replacement);
+		try (var client = HttpClient.newHttpClient()) {
+			var one = client.sendAsync(creationRequest(first), HttpResponse.BodyHandlers.ofString());
+			var two = client.sendAsync(creationRequest(second), HttpResponse.BodyHandlers.ofString());
+			CompletableFuture.allOf(one, two).get(22, TimeUnit.SECONDS);
+			assertThat(one.join().statusCode()).isEqualTo(201);
+			assertThat(two.join().statusCode()).isEqualTo(201);
+			assertThat(List.of(JSON.readTree(one.join().body()).path("accountNumber").stringValue(),
+					JSON.readTree(two.join().body()).path("accountNumber").stringValue()))
+					.containsExactlyInAnyOrder(shared, replacement);
 		}
 		verify(numbers, times(3)).generate();
 		assertRecords(first, 1);
@@ -424,6 +448,13 @@ class OnboardingIntegrationTests {
 	private ResultActions create(TestUser user, ObjectNode payload) throws Exception {
 		return mvc.perform(post(ACCOUNTS).header(HttpHeaders.AUTHORIZATION, user.authorization())
 				.contentType(MediaType.APPLICATION_JSON).content(payload.toString()));
+	}
+
+	private HttpRequest creationRequest(TestUser user) {
+		return HttpRequest.newBuilder(URI.create("http://localhost:" + port + ACCOUNTS))
+				.timeout(Duration.ofSeconds(20)).header(HttpHeaders.AUTHORIZATION, user.authorization())
+				.header(HttpHeaders.CONTENT_TYPE, "application/json")
+				.POST(HttpRequest.BodyPublishers.ofString(validPayload().toString())).build();
 	}
 
 	private ResultActions read(TestUser user, String path) throws Exception {

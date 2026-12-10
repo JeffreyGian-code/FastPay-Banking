@@ -1,5 +1,6 @@
 package com.banking.fastpay.onboarding;
 
+import com.banking.fastpay.auth.AuthenticatedUser;
 import com.banking.fastpay.onboarding.AccountRepository.AccountDetails;
 import java.time.Clock;
 import java.time.LocalDateTime;
@@ -36,10 +37,8 @@ class AccountCreationService {
 		this.creationTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
 	}
 
-	public AccountDetails create(long userId, OnboardingRequest request) {
-		if (!accounts.hasUser(userId)) {
-			throw OnboardingProblem.unauthenticated();
-		}
+	public AccountDetails create(OnboardingRequest request) {
+		long userId = AuthenticatedUser.current().userId();
 		if (accounts.findByUser(userId).isPresent()) {
 			throw OnboardingProblem.existingAccount();
 		}
