@@ -4,14 +4,14 @@ Registration creates the login identity. A signed-in customer can open one India
 
 ## API
 
-Every endpoint below requires `Authorization: Bearer <accessToken>`. Account identifiers in responses are server-generated UUIDs.
+Every endpoint below requires `Authorization: Bearer <accessToken>`. Newly opened accounts receive a server-generated, immutable, 12-character `accountNumber` using the alphabet `ABCDEFGHJKMNPQRSTUVWXYZ23456789`.
 
 | Method and path | Successful response |
 | --- | --- |
 | `GET /fastpay/users/me` | `200` with `accountExists`, `onboardingStatus` and `accountStatus`. A user without an account receives `false`, `REQUIRED` and `null`. Any existing account returns `true`, `COMPLETED` and its current status, which can be `ACTIVE`, `FROZEN` or `CLOSED`. |
 | `GET /fastpay/onboarding/reference` | `200` with `states` as a list of `{code, name}`, `privacyPolicy` as `{version, notice}`, and `businessTimezone` as `Asia/Kolkata`. |
 | `GET /fastpay/locations/postal-codes?countryCode=IN&stateCode=DL&postalCode=110001` | `200` with a list of `{stateCode, name}` locality options. A well-formed query with zero matches returns an empty list. |
-| `POST /fastpay/accounts` | `201` with `accountPublicId`, `accountType`, `currency`, `status` and `balance`. |
+| `POST /fastpay/accounts` | `201` with `accountNumber`, `accountType`, `currency`, `status` and `balance`. |
 | `GET /fastpay/accounts/me` | `200` with the same account fields for the caller's active account. Returns `403` for users without an active account. |
 
 Send a single JSON object when the two onboarding steps are complete. Populate `city` with the exact locality name from the postal lookup and `policyVersion` with the version returned by the reference endpoint.
@@ -48,7 +48,9 @@ Validation errors return `400`, an ineligible customer returns `403`, and an exi
 
 ## Database upgrade
 
-V2 preserves the `users`, `accounts` and `transfers` tables. It requires `accounts.user_id`, retains unique owner and public-ID constraints, and recreates the existing owner foreign key after changing nullability. Historical customer account identifiers, statuses, balances and timestamps are preserved. Historical customer accounts receive the `SAVINGS` type and are treated as existing accounts even if their onboarding records predate this feature.
+V2 preserves the `users`, `accounts` and `transfers` tables, requires `accounts.user_id`, and recreates the owner foreign key after changing nullability. Historical customer accounts receive the `SAVINGS` type and are treated as existing accounts even if their onboarding records predate this feature.
+
+V3 assigns unique account numbers to historical accounts by encoding their row order by internal ID. It enforces format, uniqueness and non-nullability, reserves the backfilled numbers, installs immutability and reservation triggers, and then drops the account UUID column. Internal IDs, ownership, balances, statuses, timestamps and existing foreign keys are preserved. Pause writes and back up before V3 because MySQL DDL commits independently. The migration user needs permission to create triggers. When binary logging is enabled, provision the trigger-creation permissions or server setting before applying V3. Local Compose enables `log_bin_trust_function_creators`.
 
 On an existing database, pause application writes and take a backup before running Flyway. Inspect the current `accounts` definition and use the following query to identify V1 reserve rows that require an operational decision before the upgrade.
 
@@ -68,7 +70,7 @@ V2 checks the customer kind before making other schema changes. The V1 ownership
 | `account_credentials` | One MPIN hash and two UTC timestamps per account. |
 | `onboarding_rate_limits` | One rate-limit counter per user, with a UTC epoch window start. Operational counters are independent of onboarding records. |
 
-The service validates every request and hashes the MPIN before inserting onboarding records. Spring manages one transaction for the account, profile, both consent decisions and credential. The database's unique owner constraint resolves races, and the corresponding duplicate-key violation becomes a conflict. Other persistence failures roll back all onboarding writes. The dashboard uses the active-account check on the server.
+The service validates every request and hashes the MPIN before inserting onboarding records. Each attempt uses a fresh transaction for the account, number reservation, profile, both consent decisions and credential. An account-number collision rolls back the attempt and triggers a new number, up to five attempts total. The database's unique owner constraint resolves races, and the corresponding duplicate-key violation becomes a conflict. Other persistence failures roll back all onboarding writes. The dashboard uses the active-account check on the server.
 
 ## Deployment and credentials
 

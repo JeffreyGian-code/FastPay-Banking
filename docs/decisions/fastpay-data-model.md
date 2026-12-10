@@ -13,7 +13,7 @@ Registration creates a user. Onboarding creates the user's sole customer account
 
 ## Tables and constraints
 
-The three core tables use `NOT NULL` columns. Use signed `BIGINT` identity primary keys internally, random UUIDs stored as `CHAR(36)` for public account and transfer references, and `DATETIME(6)` timestamps written in UTC. Use exact comparisons for canonical identifiers. Use foreign keys with default restrictive behavior to preserve historical references.
+The three core tables use `NOT NULL` columns. Use signed `BIGINT` identity primary keys internally, 12-character account numbers for public account references, UUIDs stored as `CHAR(36)` for public transfer references, and `DATETIME(6)` timestamps written in UTC. Use exact comparisons for canonical identifiers. Use foreign keys with default restrictive behavior to preserve historical references.
 
 ### `users`
 
@@ -31,7 +31,7 @@ Apply the same email normalization at registration and login. Trim surrounding w
 | Column | MySQL type | Rule |
 | --- | --- | --- |
 | `id` | `BIGINT` | Primary key |
-| `public_id` | `CHAR(36)` | Unique account reference shared with the sender |
+| `account_number` | `VARCHAR(12)` | Unique, immutable account number shared with the sender |
 | `user_id` | `BIGINT` | Unique, required foreign key to `users.id` |
 | `kind` | `VARCHAR(20)` | `CUSTOMER` |
 | `account_type` | `VARCHAR(10)` | `SAVINGS` |
@@ -60,7 +60,7 @@ Index `(source_account_id, posted_at, id)` and `(destination_account_id, posted_
 
 ## Transfer posting
 
-1. Resolve the source from the authenticated user's account and look up the recipient by `public_id`. Parse the amount as a Java `BigDecimal`. Require a positive value representable exactly at two decimal places and within `DECIMAL(19,2)` bounds.
+1. Resolve the source from the authenticated user's account and look up the recipient by `account_number`. Parse the amount as a Java `BigDecimal`. Require a positive value representable exactly at two decimal places and within `DECIMAL(19,2)` bounds.
 2. In one service transaction, lock the two account rows by primary key in ascending ID order using `SELECT ... FOR UPDATE` or the JPA pessimistic write equivalent. Read the balances and statuses from the locked rows. [MySQL 8.4 locking reads](https://dev.mysql.com/doc/refman/8.4/en/innodb-locking-reads.html)
 3. Verify that the source still belongs to the caller, the accounts are distinct and active, both are customer accounts for a public transfer, and their currencies match. Require enough funds in the source and verify that the resulting destination balance fits the column's precision.
 4. Subtract the amount from the source, add it to the destination, and insert one transfer row. Commit all three writes together. A rejection or rollback must leave both balances and transfer history as they were.

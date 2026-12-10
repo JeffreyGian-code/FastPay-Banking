@@ -34,6 +34,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -49,11 +50,15 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 import static com.banking.fastpay.onboarding.OnboardingValidationTests.MPIN;
+import static com.banking.fastpay.onboarding.AccountNumberGeneratorTests.FORMAT;
 import static com.banking.fastpay.onboarding.OnboardingValidationTests.validPayload;
 import static java.nio.charset.StandardCharsets.US_ASCII;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -85,13 +90,14 @@ class OnboardingIntegrationTests {
 	@Value("${fastpay.jwt.audience}") private String audience;
 	@LocalServerPort private int port;
 	@MockitoSpyBean private MpinHasher hasher;
+	@MockitoSpyBean private AccountNumberGenerator numbers;
 
 	@Test
 	void createsAllRecordsWithServerControlledOwnershipDefaultsAndTimestamps() throws Exception {
 		var user = registerAndLogIn();
 		var other = registerAndLogIn();
 		var payload = validPayload().put("analyticsConsent", true).put("userId", other.id())
-				.put("accountId", 234).put("accountPublicId", "client-generated").put("balance", 99)
+				.put("accountId", 234).put("accountNumber", "AAAAAAAAAAAA").put("balance", 99)
 				.put("status", "FROZEN").put("accountType", "CURRENT").put("currency", "USD")
 				.put("createdAt", "2010-01-01T00:00:00Z").put("age", 99);
 		var response = create(user, payload).andExpect(status().isCreated())
@@ -101,10 +107,11 @@ class OnboardingIntegrationTests {
 				.andReturn().getResponse().getContentAsString();
 		var json = JSON.readTree(response);
 		assertThat(json.size()).isEqualTo(5);
-		String publicId = json.path("accountPublicId").stringValue();
-		assertThat(UUID.fromString(publicId)).isNotNull();
+		String accountNumber = json.path("accountNumber").stringValue();
+		assertThat(accountNumber).matches(FORMAT).isNotEqualTo("AAAAAAAAAAAA");
+		assertThat(json.has("accountPublicId")).isFalse();
 		assertThat(jdbc.queryForMap("SELECT * FROM accounts WHERE user_id=?", user.id()))
-				.containsEntry("public_id", publicId).containsEntry("kind", "CUSTOMER")
+				.containsEntry("account_number", accountNumber).containsEntry("kind", "CUSTOMER")
 				.containsEntry("account_type", "SAVINGS").containsEntry("status", "ACTIVE")
 				.containsEntry("currency", "INR").containsEntry("balance", new java.math.BigDecimal("0.00"))
 				.containsEntry("created_at", RECORDED_AT);
@@ -135,6 +142,10 @@ class OnboardingIntegrationTests {
 		assertConsents(user, true);
 		assertRecords(user, 1);
 		assertRecords(other, 0);
+		read(user, ACCOUNTS + "/me").andExpect(status().isOk())
+				.andExpect(jsonPath("$.accountNumber").value(accountNumber))
+				.andExpect(jsonPath("$.accountPublicId").doesNotExist());
+		read(other, ACCOUNTS + "/me?accountNumber=" + accountNumber).andExpect(status().isForbidden());
 	}
 
 	@Test
@@ -170,9 +181,9 @@ class OnboardingIntegrationTests {
 	void preservesLegacyAccountsWithoutProfilesAndRejectsReplacement() throws Exception {
 		var user = registerAndLogIn();
 		jdbc.update("""
-				INSERT INTO accounts (public_id,user_id,kind,status,currency,created_at)
+				INSERT INTO accounts (account_number,user_id,kind,status,currency,created_at)
 				VALUES (?,?,'CUSTOMER','CLOSED','INR',?)
-				""", UUID.randomUUID().toString(), user.id(), RECORDED_AT);
+				""", new AccountNumberGenerator().generate(), user.id(), RECORDED_AT);
 		read(user, USERS_ME).andExpect(status().isOk()).andExpect(jsonPath("$.accountExists").value(true))
 				.andExpect(jsonPath("$.accountStatus").value("CLOSED"));
 		create(user, validPayload()).andExpect(status().isConflict());
@@ -195,6 +206,11 @@ class OnboardingIntegrationTests {
 			}
 			mvc.perform(creation).andExpect(status().isUnauthorized());
 			mvc.perform(statusRequest).andExpect(status().isUnauthorized());
+			var accountRequest = get(ACCOUNTS + "/me");
+			if (token != null) {
+				accountRequest.header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+			}
+			mvc.perform(accountRequest).andExpect(status().isUnauthorized());
 		}
 		assertRecords(user, 0);
 	}
@@ -261,15 +277,83 @@ class OnboardingIntegrationTests {
 		create(user, validPayload()).andExpect(status().isConflict());
 		assertRecords(user, 1);
 		assertThatThrownBy(() -> jdbc.update("""
-				INSERT INTO accounts (public_id,user_id,kind,status,currency,created_at)
+				INSERT INTO accounts (account_number,user_id,kind,status,currency,created_at)
 				VALUES (?,?,'CUSTOMER','ACTIVE','INR',?)
-				""", UUID.randomUUID().toString(), user.id(), RECORDED_AT)).isInstanceOf(DuplicateKeyException.class);
+				""", new AccountNumberGenerator().generate(), user.id(), RECORDED_AT)).isInstanceOf(DuplicateKeyException.class);
+	}
+
+	@Test
+	void databaseEnforcesValidUniqueImmutableNumbersAndReservesDeletedNumbers() throws Exception {
+		var first = registerAndLogIn();
+		var second = registerAndLogIn();
+		String number = "DDDDDDDDDDDD";
+		insertAccount(first, number);
+		assertThatThrownBy(() -> insertAccount(second, number)).isInstanceOf(DuplicateKeyException.class);
+		assertThatThrownBy(() -> insertAccount(second, null)).isInstanceOf(DataIntegrityViolationException.class);
+		assertThatThrownBy(() -> insertAccount(second, "IIIIIIIIIIII"))
+				.hasMessageContaining("chk_accounts_account_number");
+		assertThatThrownBy(() -> jdbc.update("UPDATE accounts SET account_number=? WHERE user_id=?",
+				"EEEEEEEEEEEE", first.id())).hasMessageContaining("Account numbers are immutable");
+		jdbc.update("DELETE FROM accounts WHERE user_id=?", first.id());
+		assertThatThrownBy(() -> insertAccount(second, number)).isInstanceOf(DuplicateKeyException.class);
+		doReturn(number, "EEEEEEEEEEEE").when(numbers).generate();
+		create(second, validPayload()).andExpect(status().isCreated())
+				.andExpect(jsonPath("$.accountNumber").value("EEEEEEEEEEEE"));
+		verify(numbers, times(2)).generate();
+	}
+
+	@Test
+	void exhaustsFiveCollisionsWithoutPersistingAnyOnboardingRecords() throws Exception {
+		var existing = registerAndLogIn();
+		var user = registerAndLogIn();
+		String occupied = "FFFFFFFFFFFF";
+		insertAccount(existing, occupied);
+		doReturn(occupied).when(numbers).generate();
+		create(user, validPayload()).andExpect(status().isInternalServerError());
+		verify(numbers, times(5)).generate();
+		assertRecords(user, 0);
+	}
+
+	@Test
+	void simultaneousAccountsRecoverWhenBothFirstAttemptsUseTheSameNumber() throws Exception {
+		var first = registerAndLogIn();
+		var second = registerAndLogIn();
+		String shared = "HHHHHHHHHHHH";
+		String replacement = "JJJJJJJJJJJJ";
+		var ready = new CountDownLatch(2);
+		var calls = new java.util.concurrent.atomic.AtomicInteger();
+		doAnswer(call -> {
+			if (calls.incrementAndGet() > 2) {
+				return replacement;
+			}
+			ready.countDown();
+			assertThat(ready.await(15, TimeUnit.SECONDS)).isTrue();
+			return shared;
+		}).when(numbers).generate();
+		var request = OnboardingRequest.fromJson(validPayload());
+		try (var executor = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+			var one = executor.submit(() -> service.create(first.id(), request));
+			var two = executor.submit(() -> service.create(second.id(), request));
+			assertThat(List.of(one.get(20, TimeUnit.SECONDS).accountNumber(),
+					two.get(20, TimeUnit.SECONDS).accountNumber())).containsExactlyInAnyOrder(shared, replacement);
+		}
+		verify(numbers, times(3)).generate();
+		assertRecords(first, 1);
+		assertRecords(second, 1);
 	}
 
 	@ParameterizedTest
 	@ValueSource(strings = {"accounts", "customer_profiles", "user_consents", "account_credentials"})
 	void databaseFailureAtAnyWriteRollsBackAndReturnsGenericError(String table) throws Exception {
 		var user = registerAndLogIn();
+		String number = switch (table) {
+			case "accounts" -> "PPPPPPPPPPPP";
+			case "customer_profiles" -> "QQQQQQQQQQQQ";
+			case "user_consents" -> "RRRRRRRRRRRR";
+			case "account_credentials" -> "SSSSSSSSSSSS";
+			default -> throw new IllegalArgumentException(table);
+		};
+		doReturn(number).when(numbers).generate();
 		String check = table.equals("user_consents")
 				? "recorded_at <> '2026-12-08 18:30:11' OR consent_type <> 'ANALYTICS'"
 				: "created_at <> '2026-12-08 18:30:11'";
@@ -281,12 +365,22 @@ class OnboardingIntegrationTests {
 					.andReturn().getResponse();
 			assertThat(response.getContentAsString()).doesNotContain("chk_test_onboarding_failure", "SQLException", MPIN, "trace");
 			assertRecords(user, 0);
+			verify(numbers, times(1)).generate();
+			assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM issued_account_numbers WHERE account_number=?",
+					Long.class, number)).isZero();
 		} finally {
 			clock.current.set(NOW);
 			jdbc.execute("ALTER TABLE " + table + " DROP CHECK chk_test_onboarding_failure");
 		}
-		create(user, validPayload()).andExpect(status().isCreated());
+		create(user, validPayload()).andExpect(status().isCreated()).andExpect(jsonPath("$.accountNumber").value(number));
 		assertRecords(user, 1);
+	}
+
+	private void insertAccount(TestUser user, String accountNumber) {
+		jdbc.update("""
+				INSERT INTO accounts (account_number,user_id,kind,status,currency,created_at)
+				VALUES (?,?,'CUSTOMER','ACTIVE','INR',?)
+				""", accountNumber, user.id(), RECORDED_AT);
 	}
 
 	@Test
