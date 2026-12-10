@@ -14,26 +14,25 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 import tools.jackson.databind.json.JsonMapper;
 
 final class ApiPostFilter extends OncePerRequestFilter {
 	private final PathPatternRequestMatcher login;
-	private final PathPatternRequestMatcher register;
-	private final PathPatternRequestMatcher accounts;
+	private final PathPatternRequestMatcher[] otherPosts;
 	private final LoginRateLimit rateLimit;
 	private final JsonMapper json;
 	private final int maxBodyBytes;
 
-	ApiPostFilter(PathPatternRequestMatcher login, PathPatternRequestMatcher register,
-			PathPatternRequestMatcher accounts, LoginRateLimit rateLimit, JsonMapper json, int maxBodyBytes) {
+	ApiPostFilter(PathPatternRequestMatcher login, LoginRateLimit rateLimit, JsonMapper json, int maxBodyBytes,
+			PathPatternRequestMatcher... otherPosts) {
 		if (maxBodyBytes < 1 || maxBodyBytes > 1024 * 1024) {
 			throw new IllegalArgumentException("Invalid API request body size limit.");
 		}
 		this.login = login;
-		this.register = register;
-		this.accounts = accounts;
+		this.otherPosts = otherPosts.clone();
 		this.rateLimit = rateLimit;
 		this.json = json;
 		this.maxBodyBytes = maxBodyBytes;
@@ -41,7 +40,7 @@ final class ApiPostFilter extends OncePerRequestFilter {
 
 	@Override
 	protected boolean shouldNotFilter(HttpServletRequest request) {
-		return !login.matches(request) && !register.matches(request) && !accounts.matches(request);
+		return !login.matches(request) && Arrays.stream(otherPosts).noneMatch(matcher -> matcher.matches(request));
 	}
 
 	@Override
