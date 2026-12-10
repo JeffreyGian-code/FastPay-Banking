@@ -1,5 +1,6 @@
 package com.banking.fastpay.onboarding;
 
+import com.banking.fastpay.api.ApiException;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import tools.jackson.databind.JsonNode;
 
@@ -11,7 +12,7 @@ record OnboardingRequest(String firstName, String middleName, String lastName, S
 	@JsonCreator(mode = JsonCreator.Mode.DELEGATING)
 	static OnboardingRequest fromJson(JsonNode body) {
 		if (body == null || !body.isObject()) {
-			throw OnboardingProblem.invalid("Provide an onboarding request object.");
+			throw ApiException.invalid("Provide an onboarding request object.");
 		}
 		return new OnboardingRequest(
 				text(body, "firstName"), text(body, "middleName"), text(body, "lastName"),
@@ -28,7 +29,7 @@ record OnboardingRequest(String firstName, String middleName, String lastName, S
 			return null;
 		}
 		if (!value.isTextual()) {
-			throw OnboardingProblem.invalid(field + " must be a string.");
+			throw ApiException.invalid(field + " must be a string.");
 		}
 		return value.stringValue();
 	}
@@ -39,7 +40,7 @@ record OnboardingRequest(String firstName, String middleName, String lastName, S
 			return false;
 		}
 		if (!value.isBoolean()) {
-			throw OnboardingProblem.invalid(field + " must be a boolean.");
+			throw ApiException.invalid(field + " must be a boolean.");
 		}
 		return value.booleanValue();
 	}

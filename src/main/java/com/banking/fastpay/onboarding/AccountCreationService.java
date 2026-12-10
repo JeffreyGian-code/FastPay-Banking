@@ -1,5 +1,6 @@
 package com.banking.fastpay.onboarding;
 
+import com.banking.fastpay.api.ApiException;
 import com.banking.fastpay.auth.AuthenticatedUser;
 import com.banking.fastpay.onboarding.AccountRepository.AccountDetails;
 import java.time.Clock;
@@ -7,6 +8,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Objects;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -40,7 +42,7 @@ class AccountCreationService {
 	public AccountDetails create(OnboardingRequest request) {
 		long userId = AuthenticatedUser.current().userId();
 		if (accounts.findByUser(userId).isPresent()) {
-			throw OnboardingProblem.existingAccount();
+			throw existingAccount();
 		}
 
 		var now = clock.instant();
@@ -82,10 +84,14 @@ class AccountCreationService {
 					""").params(userId, accountNumber, createdAt).update();
 		} catch (DuplicateKeyException exception) {
 			if (violatesKey(exception, "uq_accounts_user_id")) {
-				throw OnboardingProblem.existingAccount();
+				throw existingAccount();
 			}
 			throw exception;
 		}
+	}
+
+	private static ApiException existingAccount() {
+		return new ApiException(HttpStatus.CONFLICT, "ACCOUNT_ALREADY_EXISTS", "An account already exists.");
 	}
 
 	private boolean isAccountNumberCollision(DuplicateKeyException exception) {

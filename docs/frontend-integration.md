@@ -20,7 +20,7 @@ For a frontend dev server on a different port, proxy `/fastpay/*` to the backend
 | `POST /fastpay/auth/register` | `{"email":"asha@example.com","password":"ExampleA1","confirmPassword":"ExampleA1"}` | `201`, plain text `registration completed`. Send the user to login. |
 | `POST /fastpay/auth/login` | `{"email":"asha@example.com","password":"ExampleA1"}` | `200`, JSON `{"accessToken":"<JWT>","tokenType":"Bearer","expiresInSeconds":900}`. The lifetime is configurable. |
 
-Registration accepts an email of up to 254 characters. Password and confirmation must match exactly. The password needs at least six Unicode code points and four letters, including an uppercase and a lowercase letter, and must fit in 72 UTF-8 bytes. Preserve password whitespace. Registration returns `400` for validation errors and `409` for an existing email. Validation messages can be plain text. Login returns `400` for invalid input and a generic `401` for incorrect credentials.
+Registration accepts an email of up to 254 characters. Password and confirmation must match exactly. The password needs at least six Unicode code points and four letters, including an uppercase and a lowercase letter. Both entries must fit in 72 UTF-8 bytes. Login accepts passwords of up to 72 UTF-8 bytes and checks them against the stored hash. Preserve password whitespace. Login returns the same `401` for incorrect passwords and unknown emails. Login can also return `429` with `Retry-After`.
 
 ## Routing from live account status
 
@@ -112,15 +112,29 @@ After success, clear the onboarding form and open the dashboard. The account own
 
 ## Errors and retry behavior
 
-Onboarding errors generally use `application/problem+json` with `status`, `title`, and `detail`. Error bodies may be empty or use plain text or generic JSON, so branch on the HTTP status and use a fallback message if a safe `detail` is unavailable. The onboarding API provides request-level feedback without a structured field-error map.
+FastPay returns API errors as `application/json` with `code`, `message`, and `requestId`. Branch on the HTTP status and stable code. Display the message as request-level feedback and use the request ID when reporting failures. FastPay generates it and also sends it in `X-Request-Id`. `HEAD` requests carry headers only. Proxies and the HTTP server can reject requests before they reach FastPay, so clients should handle unreadable error bodies.
 
-| Status | Frontend behavior |
-| --- | --- |
-| `400` | Show the validation message, keep editable personal details in memory, and let the user correct the request. |
-| `401` | Clear the token and request a fresh login. |
-| `403` | Show the ineligibility message during onboarding. If dashboard loading returns `403`, check `/fastpay/users/me` again for the latest status. |
-| `409` | Check `/fastpay/users/me`. If an account exists, route by its status. If it is still absent, reload the reference endpoint, display the current policy, and request a new acknowledgement and MPIN entry. |
-| `429` | Respect the `Retry-After` response header in seconds. The default limit is five account creation requests per user per 60-second fixed window. |
-| `500`, timeout, or unreadable creation response | Check `/fastpay/users/me` before offering a retry. An existing account confirms creation. If the status check also fails, offer a status check again before sending another create request. |
+```json
+{
+  "code": "INVALID_INPUT",
+  "message": "Invalid request details.",
+  "requestId": "req-fd69d5b8-772d-4c3c-8dfa-3ea6e773d57a"
+}
+```
+
+JSON POST bodies for registration, login, and onboarding are limited to 16 KiB by default, including streamed requests. Send a single JSON object with unique property names.
+
+| Status | Code | Frontend behavior |
+| --- | --- | --- |
+| `400` | `INVALID_INPUT` | Show the validation message and let the user correct the request. |
+| `401` | `INVALID_CREDENTIALS`, `AUTHENTICATION_REQUIRED` | Prompt for correct credentials on login. Clear the token and request a fresh login on protected routes. The response includes `WWW-Authenticate: Bearer`. |
+| `403` | `ACCESS_DENIED`, `AGE_INELIGIBLE`, `ACTIVE_ACCOUNT_REQUIRED` | Show the supplied message. Check `/fastpay/users/me` again if the dashboard requires an active account. |
+| `409` | `ALREADY_REGISTERED`, `ACCOUNT_ALREADY_EXISTS`, `STALE_PRIVACY_POLICY` | Direct an already registered user to login. For an existing account, check its status. For a stale policy, reload the reference endpoint and request fresh acknowledgement and MPIN entry. |
+| `404`, `405`, `406` | `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `NOT_ACCEPTABLE` | Check the requested path, HTTP method, and accept header. |
+| `413` | `REQUEST_TOO_LARGE` | Ask the user to shorten the submitted input. |
+| `415` | `UNSUPPORTED_MEDIA_TYPE` | Send the request as JSON. |
+| `429` | `RATE_LIMITED` | Wait for the `Retry-After` duration in seconds. |
+| `500` | `INTERNAL_ERROR` | If account creation failed or its outcome is uncertain, check `/fastpay/users/me` before offering a retry. If the status check fails, retry it before submitting again. |
+| `503` | `SERVICE_UNAVAILABLE` | Retry when the service is available. For account creation, check account status before retrying. |
 
 The API currently supports account creation and active account details. Transfer operations, MPIN verification and reset, and analytics collection are outside this contract. [Backend design and deployment notes](decisions/fastpay-onboarding.md)

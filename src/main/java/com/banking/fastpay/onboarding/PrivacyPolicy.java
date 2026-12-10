@@ -1,5 +1,6 @@
 package com.banking.fastpay.onboarding;
 
+import com.banking.fastpay.api.ApiException;
 import org.springframework.http.HttpStatus;
 
 record PrivacyPolicy(String version, String notice) {
@@ -10,10 +11,10 @@ record PrivacyPolicy(String version, String notice) {
 
 	void requireAcknowledgement(boolean acknowledged, String submittedVersion) {
 		if (!acknowledged || submittedVersion == null || submittedVersion.isBlank()) {
-			throw OnboardingProblem.invalid("Acknowledge the privacy policy and provide its version.");
+			throw ApiException.invalid("Acknowledge the privacy policy and provide its version.");
 		}
 		if (!version.equals(submittedVersion)) {
-			throw new OnboardingProblem(HttpStatus.CONFLICT, "Review and acknowledge the current privacy policy.");
+			throw new ApiException(HttpStatus.CONFLICT, "STALE_PRIVACY_POLICY", "Review and acknowledge the current privacy policy.");
 		}
 	}
 }

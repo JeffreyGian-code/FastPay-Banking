@@ -133,7 +133,7 @@ async function api(path, token, options = {}) {
     if (!response.ok) {
         const message = response.status === 401
             ? "Sign in again and paste the new login response."
-            : payload?.detail || `Request failed (HTTP ${response.status}).`;
+            : payload?.message || `Request failed (HTTP ${response.status}).`;
         const error = new Error(message);
         error.status = response.status;
         error.retryAfter = response.headers.get("Retry-After");

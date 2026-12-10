@@ -1,6 +1,8 @@
 package com.banking.fastpay.auth.dto;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -8,6 +10,7 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import org.hibernate.validator.constraints.CodePointLength;
+import tools.jackson.databind.JsonNode;
 
 public record RegisterRequest(
 		@NotBlank(message = "Email is required.")
@@ -24,10 +27,23 @@ public record RegisterRequest(
 		email = CredentialInput.normalizeEmail(email);
 	}
 
+	@JsonCreator
+	public static RegisterRequest fromJson(@JsonProperty("email") JsonNode email,
+			@JsonProperty("password") JsonNode password, @JsonProperty("confirmPassword") JsonNode confirmation) {
+		return new RegisterRequest(CredentialInput.text(email), CredentialInput.text(password),
+				CredentialInput.text(confirmation));
+	}
+
 	@JsonIgnore
 	@AssertTrue(message = "Password must be at most 72 bytes in UTF-8.")
 	public boolean isPasswordWithinBcryptLimit() {
 		return CredentialInput.fitsBcrypt(password);
+	}
+
+	@JsonIgnore
+	@AssertTrue(message = "Confirm password must be at most 72 bytes in UTF-8.")
+	public boolean isConfirmationWithinBcryptLimit() {
+		return CredentialInput.fitsBcrypt(confirmPassword);
 	}
 
 	@JsonIgnore

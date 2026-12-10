@@ -1,6 +1,8 @@
 package com.banking.fastpay.onboarding;
 
 import com.banking.fastpay.MySqlTestConfiguration;
+import com.banking.fastpay.api.ApiException;
+import com.banking.fastpay.auth.AuthenticatedUser;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -39,6 +41,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
@@ -57,9 +61,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -263,10 +269,26 @@ class OnboardingIntegrationTests {
 	@Test
 	void invalidBodiesIneligibleCustomersAndStalePolicyCreateNoRecords() throws Exception {
 		var user = registerAndLogIn();
-		create(user, validPayload().put("mpin", 278190).put("confirmMpin", 278190)).andExpect(status().isBadRequest());
-		create(user, validPayload().put("dateOfBirth", "2008-12-10")).andExpect(status().isForbidden());
-		create(user, validPayload().put("policyVersion", "previous")).andExpect(status().isConflict());
+		create(user, validPayload().put("mpin", 278190).put("confirmMpin", 278190)).andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+		create(user, validPayload().put("dateOfBirth", "2008-12-10")).andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.code").value("AGE_INELIGIBLE"));
+		create(user, validPayload().put("policyVersion", "previous")).andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("STALE_PRIVACY_POLICY"));
 		assertRecords(user, 0);
+	}
+
+	@Test
+	void oversizedOnboardingAndInvalidPostalQueriesAreRejectedWithoutOnboardingWrites() throws Exception {
+		var user = registerAndLogIn();
+		create(user, validPayload().put("addressLine", "a".repeat(16384))).andExpect(status().isPayloadTooLarge())
+				.andExpect(jsonPath("$.code").value("REQUEST_TOO_LARGE"));
+		read(user, "/fastpay/locations/postal-codes?countryCode=IN&stateCode=DL").andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+		read(user, "/fastpay/locations/postal-codes?countryCode=IN&stateCode=DL&postalCode=12345")
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+		assertRecords(user, 0);
+		verifyNoInteractions(hasher, numbers);
 	}
 
 	@Test
@@ -274,6 +296,25 @@ class OnboardingIntegrationTests {
 		var user = registerAndLogIn();
 		var request = OnboardingRequest.fromJson(validPayload().put("userId", user.id()));
 		assertThatThrownBy(() -> service.create(request)).isInstanceOf(AuthenticationCredentialsNotFoundException.class);
+		assertRecords(user, 0);
+	}
+
+	@Test
+	void directServiceInvocationChecksBusinessRulesBeforeHashingOrWriting() throws Exception {
+		var user = registerAndLogIn();
+		var principal = mock(AuthenticatedUser.class);
+		when(principal.userId()).thenReturn(user.id());
+		var context = SecurityContextHolder.createEmptyContext();
+		context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(principal, null, List.of()));
+		SecurityContextHolder.setContext(context);
+		try {
+			var request = OnboardingRequest.fromJson(validPayload().put("confirmMpin", "036745"));
+			assertThatThrownBy(() -> service.create(request)).isInstanceOf(ApiException.class)
+					.hasMessage("The MPIN entries must match.");
+		} finally {
+			SecurityContextHolder.clearContext();
+		}
+		verifyNoInteractions(hasher, numbers);
 		assertRecords(user, 0);
 	}
 
@@ -385,7 +426,8 @@ class OnboardingIntegrationTests {
 		try {
 			clock.current.set(NOW.plusSeconds(1));
 			var response = create(user, validPayload()).andExpect(status().isInternalServerError())
-					.andExpect(jsonPath("$.detail").value("The request could not be completed."))
+					.andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
+					.andExpect(jsonPath("$.message").value("The request could not be completed."))
 					.andReturn().getResponse();
 			assertThat(response.getContentAsString()).doesNotContain("chk_test_onboarding_failure", "SQLException", MPIN, "trace");
 			assertRecords(user, 0);
@@ -415,6 +457,7 @@ class OnboardingIntegrationTests {
 					.contentType(MediaType.APPLICATION_JSON).content("{")).andExpect(status().isBadRequest());
 		}
 		create(user, validPayload()).andExpect(status().isTooManyRequests())
+				.andExpect(jsonPath("$.code").value("RATE_LIMITED"))
 				.andExpect(header().string(HttpHeaders.RETRY_AFTER, "50"));
 		assertRecords(user, 0);
 		try {

@@ -10,7 +10,11 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Size;
 import tools.jackson.databind.JsonNode;
 
-public record LoginRequest(@NotBlank @Email @Size(max = 254) String email, @NotEmpty String password) {
+public record LoginRequest(
+		@NotBlank(message = "Email is required.")
+		@Email(message = "Enter a valid email address.")
+		@Size(max = 254, message = "Email must be at most 254 characters long.") String email,
+		@NotEmpty(message = "Password is required.") String password) {
 
 	public LoginRequest {
 		email = CredentialInput.normalizeEmail(email);
@@ -19,15 +23,11 @@ public record LoginRequest(@NotBlank @Email @Size(max = 254) String email, @NotE
 	@JsonCreator
 	public static LoginRequest fromJson(@JsonProperty("email") JsonNode email,
 			@JsonProperty("password") JsonNode password) {
-		return new LoginRequest(text(email), text(password));
-	}
-
-	private static String text(JsonNode node) {
-		return node != null && node.isString() ? node.stringValue() : null;
+		return new LoginRequest(CredentialInput.text(email), CredentialInput.text(password));
 	}
 
 	@JsonIgnore
-	@AssertTrue
+	@AssertTrue(message = "Password must be at most 72 bytes in UTF-8.")
 	public boolean isPasswordWithinBcryptLimit() {
 		return CredentialInput.fitsBcrypt(password);
 	}
