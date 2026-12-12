@@ -10,7 +10,7 @@ Set-Location -LiteralPath (Split-Path -Parent $env:FASTPAY_LAUNCHER_PATH)
 
 function Test-FastPay {
     try {
-        $health = Invoke-RestMethod "$baseUrl/actuator/health" -UseBasicParsing -TimeoutSec 2
+        $health = Invoke-RestMethod "$baseUrl/actuator/health/readiness" -UseBasicParsing -TimeoutSec 2
         if ($health.status -ne 'UP') { return $false }
 
         $page = Invoke-WebRequest $consoleUrl -UseBasicParsing -TimeoutSec 2
@@ -39,8 +39,8 @@ function Test-DockerEngine {
 try {
     if (-not (Test-Path -LiteralPath '.env')) {
         $settings = Get-Content -Raw -LiteralPath '.env.example'
-        $settings = $settings.Replace('replace-with-local-mysql-password', [guid]::NewGuid().ToString('N'))
-        $settings = $settings.Replace('replace-with-local-mysql-root-password', [guid]::NewGuid().ToString('N'))
+        $settings = $settings -replace '(?m)^MYSQL_PASSWORD=(?=\r?$)', ('MYSQL_PASSWORD=' + [guid]::NewGuid().ToString('N'))
+        $settings = $settings -replace '(?m)^MYSQL_ROOT_PASSWORD=(?=\r?$)', ('MYSQL_ROOT_PASSWORD=' + [guid]::NewGuid().ToString('N'))
         Set-Content -LiteralPath '.env' -Value $settings -Encoding Ascii -NoNewline
         Write-Host 'Created .env with local MySQL passwords.'
     }
@@ -56,8 +56,14 @@ try {
             $random.Dispose()
         }
         $encodedKey = [Convert]::ToBase64String($keyBytes)
-        [IO.File]::AppendAllText((Join-Path (Get-Location).Path '.env'),
-            "`r`n$name=$encodedKey`r`n")
+        $path = Join-Path (Get-Location).Path '.env'
+        $settings = [IO.File]::ReadAllText($path)
+        if ($settings -match "(?m)^[ \t]*$name[ \t]*=[ \t]*(?=\r?$)") {
+            $settings = $settings -replace "(?m)^[ \t]*$name[ \t]*=[ \t]*(?=\r?$)", "$name=$encodedKey"
+            [IO.File]::WriteAllText($path, $settings)
+        } else {
+            [IO.File]::AppendAllText($path, "`r`n$name=$encodedKey`r`n")
+        }
         Write-Host "Added $name to .env."
     }
     Initialize-LocalSecret 'FASTPAY_JWT_SIGNING_KEY'

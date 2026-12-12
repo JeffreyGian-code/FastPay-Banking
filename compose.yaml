@@ -5,10 +5,10 @@ services:
     image: mysql:8.4
     command: ["--log-bin-trust-function-creators=1"]
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-local-root-password}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD for the local MySQL service}
       MYSQL_DATABASE: ${MYSQL_DATABASE:-FastPayDB}
       MYSQL_USER: ${MYSQL_USER:-FastPayAdmin}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-local-banking-password}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD for the local MySQL service}
     ports:
       - "127.0.0.1:${MYSQL_PORT:-3307}:3306"
     volumes:

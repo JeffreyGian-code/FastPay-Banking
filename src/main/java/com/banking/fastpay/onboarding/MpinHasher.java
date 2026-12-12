@@ -2,8 +2,10 @@ package com.banking.fastpay.onboarding;
 
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
 import java.util.Base64;
 import javax.crypto.Mac;
+import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -15,15 +17,17 @@ class MpinHasher {
 	private final BCryptPasswordEncoder bcrypt = new BCryptPasswordEncoder(12);
 
 	MpinHasher(@Value("${FASTPAY_MPIN_PEPPER:}") String configuredPepper,
-			@Value("${FASTPAY_JWT_SIGNING_KEY:}") String configuredSigningKey) {
+			SecretKey jwtSigningKey) {
+		if (configuredPepper.isBlank()) {
+			throw new IllegalArgumentException("Set FASTPAY_MPIN_PEPPER to a Base64-encoded secret.");
+		}
 		byte[] key;
 		try {
 			key = Base64.getDecoder().decode(configuredPepper);
 		} catch (IllegalArgumentException exception) {
 			throw new IllegalArgumentException("FASTPAY_MPIN_PEPPER must be valid Base64.");
 		}
-		if (key.length < 32 || java.security.MessageDigest.isEqual(key,
-				Base64.getDecoder().decode(configuredSigningKey))) {
+		if (key.length < 32 || MessageDigest.isEqual(key, jwtSigningKey.getEncoded())) {
 			throw new IllegalArgumentException("FASTPAY_MPIN_PEPPER must contain at least 32 random bytes distinct from the JWT key.");
 		}
 		pepper = new SecretKeySpec(key, "HmacSHA256");
