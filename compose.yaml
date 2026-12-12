@@ -1,6 +1,49 @@
 name: fastpay
 
 services:
+  backend:
+    image: fastpay-backend:${FASTPAY_IMAGE_TAG:-0.0.1-SNAPSHOT}
+    build:
+      context: .
+      args:
+        FASTPAY_SOURCE_REVISION: ${FASTPAY_SOURCE_REVISION:-unknown}
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: "8080"
+      SPRING_PROFILES_ACTIVE:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-FastPayDB}
+      SPRING_DATASOURCE_USERNAME: ${MYSQL_USER:-FastPayAdmin}
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD for the local MySQL service}
+      # Spring validates these at startup. MySQL-only host workflows need neither.
+      FASTPAY_JWT_SIGNING_KEY:
+      FASTPAY_MPIN_PEPPER:
+      FASTPAY_JWT_ISSUER:
+      FASTPAY_JWT_AUDIENCE:
+      FASTPAY_JWT_LIFETIME:
+      FASTPAY_LOGIN_EMAIL_FAILURES:
+      FASTPAY_LOGIN_IP_ATTEMPTS:
+      FASTPAY_LOGIN_RATE_LIMIT_WINDOW:
+      FASTPAY_LOGIN_RATE_LIMIT_MAX_KEYS:
+      FASTPAY_API_MAX_REQUEST_BODY_BYTES:
+      FASTPAY_ONBOARDING_RATE_LIMIT_ATTEMPTS:
+      FASTPAY_ONBOARDING_RATE_LIMIT_WINDOW_SECONDS:
+    ports:
+      - "127.0.0.1:${FASTPAY_PORT:-8080}:8080"
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # The image's readiness probe is inherited. Unhealthy status alone does not restart Java.
+    restart: "on-failure:3"
+    # Allow two 30-second Spring lifecycle phases plus 10 seconds for teardown.
+    stop_grace_period: 70s
+
   mysql:
     image: mysql:8.4
     command: ["--log-bin-trust-function-creators=1"]

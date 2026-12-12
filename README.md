@@ -70,14 +70,8 @@ src/main/resources/
 
 ### Prerequisites
 
-- JDK 25
-- Docker with the Compose plugin (included in Docker Desktop)
-
-### Windows launcher
-
-Run `.\run_application.bat` to start Docker Desktop if needed, start MySQL with Compose, and launch Spring Boot. On first setup the launcher creates `.env` with local MySQL passwords and generates separate JWT and MPIN secrets when needed. It opens the developer console once FastPay is ready. If you already have a MySQL volume but have lost `.env`, restore its matching settings before using the launcher.
-
-Press Ctrl+C in the launcher terminal to stop the backend. MySQL keeps running in Docker.
+- Docker with Linux containers, BuildKit, and the Compose plugin (included in Docker Desktop)
+- JDK 25 for running Spring Boot or the tests on the host
 
 ### 1. Configure local settings
 
@@ -104,42 +98,69 @@ On a fresh setup, fill the four blank fields in `.env.example`'s local copy. Use
 )
 ```
 
-| Variable | Local host development |
+| Variable | Local development |
 | --- | --- |
 | `MYSQL_PASSWORD` | Required by Compose and used by the host app unless `SPRING_DATASOURCE_PASSWORD` overrides it. |
 | `MYSQL_ROOT_PASSWORD` | Required by Compose for MySQL. Only the database service needs it. |
 | `FASTPAY_JWT_SIGNING_KEY`, `FASTPAY_MPIN_PEPPER` | Required by the app. Each encodes at least 32 independent random bytes in Base64. Keep both stable across restarts. |
 | `MYSQL_DATABASE`, `MYSQL_USER`, `MYSQL_PORT` | Optional local defaults are `FastPayDB`, `FastPayAdmin` and host port `3307`. |
-| `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` | Optional per-field overrides of the local MySQL settings. For example, an app on a future Compose network would connect to `jdbc:mysql://mysql:3306/FastPayDB`. |
-| `SERVER_PORT` | Optional HTTP port, default `8080`. |
+| `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` | Optional overrides when running on the host. Compose supplies these to the backend from the MySQL service name, internal port `3306`, database name and application user credentials. |
+| `FASTPAY_PORT`, `SERVER_PORT` | Optional host port overrides. Use `FASTPAY_PORT` for Compose and `SERVER_PORT` for a host-run app. Both default to `8080`. |
+| `SPRING_PROFILES_ACTIVE` | Optional profile selection. The default allows the local developer console. Funding has separate operator controls. |
+| `FASTPAY_IMAGE_TAG`, `FASTPAY_SOURCE_REVISION` | Optional Compose image tag and OCI revision metadata. Use the full Git SHA for the revision when building a clean checkout. |
 | `FASTPAY_JWT_ISSUER`, `FASTPAY_JWT_AUDIENCE`, `FASTPAY_JWT_LIFETIME` | Optional defaults `https://fastpay.local`, `fastpay-api` and `15m`. |
 | `FASTPAY_LOGIN_*`, `FASTPAY_ONBOARDING_*`, `FASTPAY_API_MAX_REQUEST_BODY_BYTES` | Optional request and rate-limit overrides listed in [the example](.env.example). |
 
-### 2. Start MySQL
+### 2. Run the complete backend with Docker Compose
 
-From the repository root, with Docker running:
+From the repository root, start Docker and run:
 
-```powershell
-docker compose up -d --wait mysql
+```sh
+docker compose up --build -d
+docker compose ps
+docker compose logs -f backend mysql
 ```
 
-On first startup, Compose initializes `FastPayDB` and creates the `FastPayAdmin` user with the settings in `.env`. MySQL stores its data in a named volume. Flyway applies the versioned migrations on startup. Review the upgrade instructions before starting against an existing database. Hibernate checks the schema against mapped Java entities. Spring AI models are disabled, so startup requires no OpenAI API key. [V2 and V3 onboarding migrations](docs/decisions/fastpay-onboarding.md#database-upgrade) [V4 banking migration](docs/core-banking.md#posting-and-persistence)
+Compose starts the backend after MySQL passes its authenticated health check. On a fresh volume, MySQL initializes the schema and application user from `.env`. At backend startup, Flyway applies pending migrations and Hibernate validates the schema. Review the upgrade instructions before starting against an existing database. Spring AI models are disabled, so startup requires no OpenAI API key. [V2 and V3 onboarding migrations](docs/decisions/fastpay-onboarding.md#database-upgrade) [V4 banking migration](docs/core-banking.md#posting-and-persistence)
 
-Compose publishes MySQL on `127.0.0.1:3307`. To use a different host port, set `MYSQL_PORT` in `.env` before starting Compose and the backend.
+Both services share a Compose network. The backend connects to `mysql:3306`, and the database keeps its host mapping at `127.0.0.1:3307` for the host workflow. The backend is published at `127.0.0.1:8080` by default. Ctrl+C exits log following. Use `docker compose up --build --wait` to wait for both services to become healthy.
+
+| Operation | Command |
+| --- | --- |
+| Check container state and health | `docker compose ps` |
+| Stop both services and keep their containers | `docker compose stop` |
+| Start existing services again | `docker compose up -d` |
+| Restart the backend process with its existing configuration | `docker compose restart backend` |
+| Rebuild and apply source or environment changes | `docker compose up --build -d` |
+| Remove service containers and their network | `docker compose down` |
+
+### Database persistence and credential rotation
+
+`docker compose stop`, `restart` and plain `down` retain the named database volume. `docker compose down -v` deletes the volume and its database records. Keep the default Compose project name `fastpay` to continue using `fastpay_mysql-data`. A separate project name selects a separate named volume.
 
 **Existing volumes.** Keep Compose project `fastpay` and its `mysql-data` volume. The MySQL image applies initialization credentials only on an empty data directory. Editing `.env` or recreating the container will not change accounts inside an existing volume, and stale settings can fail the MySQL health check. First supply the credentials that match the existing volume. If credentials were weak or inherited old checked-in defaults, take a verified backup, stop app writers, and use an authenticated MySQL administrator session to rotate the existing app and root accounts for their correct host identities. Enter secrets through a protected operator session and avoid command-line arguments or captured transcripts. Update the private settings after the database change, then verify the new login, readiness, and existing data and migration history. If prior credentials are unavailable, recover access or restore a verified backup with an authorized operator. Volume deletion is destructive and is unnecessary for credential rotation.
 
-### 3. Run the backend
+### 3. Run Spring Boot on the host
+
+If the Compose backend is running, stop it first with `docker compose stop backend`. Start MySQL and wait for its readiness check:
+
+```sh
+docker compose up -d --wait mysql
+```
 
 ```powershell
 .\mvnw.cmd spring-boot:run
 ```
 
-On macOS or Linux, run `sh ./mvnw spring-boot:run`. From the host:
+On macOS or Linux, run `sh ./mvnw spring-boot:run`. On Windows, `.\run_application.bat` can start Docker Desktop, fill missing local secrets, start MySQL and launch Spring Boot. If you already have a database volume but have lost `.env`, restore its matching settings before using the launcher. Ctrl+C stops the host app while MySQL keeps running.
+
+### Check application health and use the API
+
+With either workflow, check the endpoints from the host using the configured HTTP port:
 
 ```sh
-curl -i http://localhost:8080/actuator/health/liveness
-curl -i http://localhost:8080/actuator/health/readiness
+curl -i http://127.0.0.1:8080/actuator/health/liveness
+curl -i http://127.0.0.1:8080/actuator/health/readiness
 ```
 
 Both return HTTP `200` and `{"status":"UP"}` when the process is live, startup is complete and MySQL is reachable. After a database outage on a running app, readiness should return `503` while liveness remains `200`. Responses contain status only. The aggregate `/actuator/health` endpoint is also available for local checks.
@@ -150,6 +171,20 @@ Open the developer console to register and sign in under `/auth`. Registration s
 
 The frontend integration guide covers request and response examples, post-login routing, form validation, and error recovery. [Frontend integration guide](docs/frontend-integration.md)
 
+### Fund an isolated local account
+
+Use synthetic identities and funds in a separate Compose project. For the first run, use the generation steps above with `.env.funding` as the output file. Set `MYSQL_PORT=13307` and `FASTPAY_PORT=18080` in that file, or choose other free loopback ports. Reserve the project name for this exercise and keep its matching secrets for later runs. Start the isolated stack, then sign in and open an account using its developer console before running the funding command.
+
+```sh
+docker compose --env-file .env.funding -p fastpay-funding up --build --wait
+docker compose --env-file .env.funding -p fastpay-funding run --rm backend \
+  --spring.profiles.active=dev --fastpay.banking.dev-funding.enabled=true \
+  --fund-account=KP8R32H7MN5A --fund-amount=500.00 --fund-key=local-funding-001
+docker compose --env-file .env.funding -p fastpay-funding down
+```
+
+Replace the sample account number with the one you opened. Use a new funding key for each intended credit and reuse that key only when retrying the same credit. The one-shot funding runner exits after processing and requires explicit enablement. For the equivalent host command, use the isolated database's port and credentials. [Funding behavior and host command](docs/core-banking.md#fund-a-local-account)
+
 ### 4. Build and run the tests
 
 With JDK 25 and a running Docker engine using Linux containers, run the Wrapper release check. Testcontainers starts disposable MySQL 8.4 instances with their own credentials and generated security secrets. Keep the local Compose database separate from regression testing.
@@ -159,7 +194,7 @@ With JDK 25 and a running Docker engine using Linux containers, run the Wrapper 
 .\mvnw.cmd clean verify
 ```
 
-On macOS or Linux, run `sh ./mvnw --version` and `sh ./mvnw clean verify`. The Wrapper uses Maven 3.10.1 and verifies the SHA-256 of a fresh distribution download, including the shell Wrapper's tarball fallback when `unzip` is unavailable. After a successful build, run `java -jar target/fastpay-0.0.1-SNAPSHOT.jar` with the same runtime configuration. Separate unit development runs can use `.\mvnw.cmd "-Dtest=RegisterRequestTests,AuthServiceTests,AuthControllerValidationTests" test` without Docker.
+On macOS or Linux, run `sh ./mvnw --version` and `sh ./mvnw clean verify`. The Wrapper uses Maven 3.10.1 and verifies the SHA-256 of a fresh distribution download, including the shell Wrapper's tarball fallback when `unzip` is unavailable. Run the full suite separately from `docker compose build`, which packages the main sources. After a successful verification, you can run `java -jar target/fastpay-0.0.1-SNAPSHOT.jar` with the same runtime configuration. A focused host run can use `.\mvnw.cmd "-Dtest=RegisterRequestTests,AuthServiceTests,AuthControllerValidationTests" test` without Docker.
 
 ### Production configuration contract
 

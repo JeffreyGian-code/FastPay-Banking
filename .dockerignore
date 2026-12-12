@@ -1,0 +1,46 @@
+# Allow only the source build inputs. Git, .env, target, IDE settings,
+# test artifacts and local tooling are outside this list.
+**
+!pom.xml
+!mvnw
+!.mvn/
+.mvn/*
+!.mvn/wrapper/
+.mvn/wrapper/*
+!.mvn/wrapper/maven-wrapper.properties
+!src/
+src/*
+!src/main/
+!src/main/**
+
+# Keep accidental local files out even when placed under src/main.
+**/.git
+**/.env*
+**/application-local.*
+**/application-secrets.*
+**/credentials*
+**/secrets/
+**/.aws/
+**/.ssh/
+**/id_rsa*
+**/id_ed25519*
+**/.idea/
+**/.vscode/
+**/.settings/
+**/target/
+**/build/
+**/logs/
+**/*.log
+**/*.dump
+**/*.sql.gz
+**/*.hprof
+**/*.jfr
+**/*.bak
+**/*.tmp
+**/*.key
+**/*.pem
+**/*.p12
+**/*.pfx
+**/*.jks
+**/*.keystore
+**/*.iml
