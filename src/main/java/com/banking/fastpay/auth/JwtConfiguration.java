@@ -27,6 +27,9 @@ import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 class JwtConfiguration {
 	@Bean
 	SecretKey jwtSigningKey(@Value("${FASTPAY_JWT_SIGNING_KEY:}") String configuredKey) {
+		if (configuredKey.isBlank()) {
+			throw new IllegalArgumentException("FASTPAY_JWT_SIGNING_KEY must be set to a Base64-encoded secret.");
+		}
 		byte[] key;
 		try {
 			key = Base64.getDecoder().decode(configuredKey);

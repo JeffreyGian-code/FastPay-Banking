@@ -11,6 +11,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplicat
 import org.springframework.boot.security.autoconfigure.actuate.web.servlet.EndpointRequest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.server.ServerHttpResponse;
@@ -75,7 +77,7 @@ class AuthSecurityConfiguration {
 	@Bean
 	@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 	SecurityFilterChain securityFilterChain(HttpSecurity http, UserRepository users, LoginRateLimit rateLimit,
-			JsonMapper json, HandlerMappingIntrospector mvc,
+			JsonMapper json, HandlerMappingIntrospector mvc, Environment environment,
 			@Value("${fastpay.api.max-request-body-bytes}") int maxBodyBytes) throws Exception {
 		var register = PathPatternRequestMatcher.pathPattern(HttpMethod.POST,
 				AuthController.BASE_PATH + AuthController.REGISTER_PATH);
@@ -113,17 +115,20 @@ class AuthSecurityConfiguration {
 				.exceptionHandling(exceptions -> exceptions.authenticationEntryPoint(unauthorized).accessDeniedHandler(forbidden))
 				.addFilterAfter(new ApiPostFilter(login, rateLimit, json, maxBodyBytes, register, accounts, transfers),
 						AuthorizationFilter.class)
-				.authorizeHttpRequests(requests -> requests
-						.requestMatchers(new AndRequestMatcher(new DispatcherTypeRequestMatcher(DispatcherType.ERROR),
-								PathPatternRequestMatcher.pathPattern("/error"))).permitAll()
-						.requestMatchers(register, login).permitAll()
-						.requestMatchers(HttpMethod.GET, DEVELOPER_ASSETS).permitAll()
-						.requestMatchers(HttpMethod.HEAD, DEVELOPER_ASSETS).permitAll()
-						.requestMatchers(EndpointRequest.to("health")).permitAll()
-						.requestMatchers(HttpMethod.GET, PROTECTED_READS).authenticated()
-						.requestMatchers(HttpMethod.HEAD, PROTECTED_READS).authenticated()
-						.requestMatchers(accounts, transfers).authenticated()
-						.anyRequest().denyAll())
+				.authorizeHttpRequests(requests -> {
+					if (environment.acceptsProfiles(Profiles.of("!prod & !production"))) {
+						requests.requestMatchers(HttpMethod.GET, DEVELOPER_ASSETS).permitAll()
+								.requestMatchers(HttpMethod.HEAD, DEVELOPER_ASSETS).permitAll();
+					}
+					requests.requestMatchers(new AndRequestMatcher(new DispatcherTypeRequestMatcher(DispatcherType.ERROR),
+									PathPatternRequestMatcher.pathPattern("/error"))).permitAll()
+							.requestMatchers(register, login).permitAll()
+							.requestMatchers(EndpointRequest.to("health")).permitAll()
+							.requestMatchers(HttpMethod.GET, PROTECTED_READS).authenticated()
+							.requestMatchers(HttpMethod.HEAD, PROTECTED_READS).authenticated()
+							.requestMatchers(accounts, transfers).authenticated()
+							.anyRequest().denyAll();
+				})
 				.oauth2ResourceServer(oauth -> oauth
 						.bearerTokenResolver(request -> register.matches(request) || login.matches(request)
 								? null : bearerTokens.resolve(request))
